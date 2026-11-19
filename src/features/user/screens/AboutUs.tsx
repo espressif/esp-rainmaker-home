@@ -6,9 +6,9 @@
 
 import React from "react";
 import { View, StyleSheet } from "react-native";
-import * as WebBrowser from "expo-web-browser";
 
 import { WEBSITE_LINK } from "@shared/utils/constants";
+import { openUrl } from "@shared/utils/common";
 import { globalStyles } from "@shared/theme/globalStyleSheet";
 import { tokens } from "@shared/theme/tokens";
 import { useTranslation } from "react-i18next";
@@ -34,13 +34,7 @@ const AboutUs: React.FC = () => {
   // the user is actually signed in to rather than the generic app lockup.
   const { deploymentLabel, deploymentLogo } = useDeploymentBranding();
 
-  const handleWebsiteClick = async () => {
-    try {
-      await WebBrowser.openBrowserAsync(WEBSITE_LINK);
-    } catch (error) {
-      console.error("Failed to open URL:", error);
-    }
-  };
+  const handleWebsiteClick = () => openUrl(WEBSITE_LINK);
 
   return (
     <>

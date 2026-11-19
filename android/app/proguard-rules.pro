@@ -92,3 +92,12 @@
 -dontwarn org.webrtc.**
 
 # Add any project specific keep options here:
+
+# expo-modules-core: native option objects (for example expo-web-browser's
+# OpenBrowserOptions) are converted from JS through kotlin-reflect, which looks the
+# @Field annotation up by class. When R8 renames that annotation, every such call
+# rejects with "argument cannot be cast to type ... Caused by: NullPointerException"
+# in minified release builds, so no external link opens on Android. Upstream fix
+# shipped in expo-modules-core 58.0.15 (expo/expo#51206) and is not in SDK 55.
+-keep @interface expo.modules.kotlin.records.Field { *; }
+-keep interface expo.modules.kotlin.records.Record

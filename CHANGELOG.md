@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Home screen, OAuth, and provisioning** — Recover home-screen state from stale snapshots; tighten OAuth resume and provisioning retries
 - **[RMNeo] Camera live view** — Fetch viewer credentials per node so camera live view loads
 - **CI** — Recover GitHub Android release APK builds after disk and heap limits
+- **Android external links** — Keep expo-modules-core's `@Field` annotation and `Record` interface under R8 so privacy policy, terms, website and sign-in links open again in release builds of both flavors; `openUrl` now falls back to the system browser
 
 ## [6.6.0]
 
