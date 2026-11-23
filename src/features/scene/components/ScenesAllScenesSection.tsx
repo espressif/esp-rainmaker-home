@@ -19,6 +19,7 @@ interface ScenesAllScenesSectionProps {
   addingFavoriteLoading: string | null;
   sceneCardDimensions: { width: number; height: number; cardsPerRow: number };
   sceneLoadingStates: SceneLoadingState;
+  statusLabels: Record<string, string | undefined>;
   isEditing: boolean;
   onFavoriteToggle: (sceneId: string) => void;
   onScenePress: (scene: ESPCDFScene) => void;
@@ -36,6 +37,7 @@ export const ScenesAllScenesSection = ({
   addingFavoriteLoading,
   sceneCardDimensions,
   sceneLoadingStates,
+  statusLabels,
   isEditing,
   onFavoriteToggle,
   onScenePress,
@@ -75,6 +77,7 @@ export const ScenesAllScenesSection = ({
               deleteLoading={sceneLoadingStates[scene.id] === "delete"}
               isEditing={isEditing}
               qaId={`card_scene`}
+              statusLabel={statusLabels[scene.id]}
             />
           ))}
         </View>

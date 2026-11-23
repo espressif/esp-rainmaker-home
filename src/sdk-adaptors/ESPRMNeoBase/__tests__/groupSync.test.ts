@@ -18,9 +18,6 @@ jest.mock("@store", () => ({
   ESPCDF: { instance: null },
 }));
 jest.mock("@shared/utils/constants", () => ({ USER_PERMISSION: "user" }));
-jest.mock("../utils/constants", () => ({
-  ESPRMNEO_CUSTOM_DATA_KEY_LAST_SELECTED_HOME_ID: "lastSelectedHomeId",
-}));
 jest.mock("../utils/logger", () => ({
   Logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));

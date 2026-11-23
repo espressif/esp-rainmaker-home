@@ -12,11 +12,11 @@ import { useTranslation } from "react-i18next";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useCDF } from "@shared/hooks/useCDF";
 import type { SyncHomeWithNodes } from "@context/store.context";
-import { startNodeLocalDiscovery } from "@features/group/utils/localDiscovery";
-import { startMatterLocalDiscovery } from "@features/matter/utils/matterLocalDiscovery";
+import { startAllDiscovery } from "@features/group/utils/startAllDiscovery";
 import { useToast } from "@shared/hooks/useToast";
 import {
   ESPCDF,
+  ESPCDFBleControlProgressMessages,
   ESPCDFProvisionResponse,
   ESPCDFProvisionResponseStatus,
   ESPCDFProvProgressMessages,
@@ -36,9 +36,11 @@ import {
   getProvisionStages,
   getChallengeResponseStages,
   getOnNetworkProvisionStages,
+  getBleControlProvisionStages,
   MESSAGE_STAGE_MAP,
   CHAL_RESP_MESSAGE_STAGE_MAP,
   CHAL_RESP_WIFI_STAGE_ID,
+  BLE_CONTROL_MESSAGE_STAGE_MAP,
   ON_NETWORK_MESSAGE_STAGE_MAP,
   extractErrorMessage,
   getLocalizedErrorMessage,
@@ -50,8 +52,13 @@ import {
   captureProvisionNodeId,
   finalizeProvisionedNode,
 } from "@shared/utils/provisionNode";
+import {
+  bleMetadataFromSession,
+  supportsBleControl,
+} from "@shared/utils/bleControl";
 import { persistWifiCredential } from "./useWifiStorage";
 import { getFeatures } from "@config/features.config";
+import { BLE_CONTROL_FLOW_PARAM } from "@features/provision/utils/provisionNavigation";
 
 /**
  * Batches related state updates. react-native-web does not export
@@ -66,6 +73,10 @@ function batchedUpdates(fn: () => void): void {
   }
   fn();
 }
+
+const BLE_CONTROL_PROGRESS_VALUES: readonly string[] = Object.values(
+  ESPCDFBleControlProgressMessages
+);
 
 interface UseProvisionReturn {
   stages: ProvisionStage[];
@@ -115,8 +126,7 @@ async function syncHomeAfterProvision(
     // CDF's mergeLocalTransportFromNodeMap preserves matter_local across the
     // cloud refresh, so the just-commissioned device card stays "available on
     // WLAN" the moment local discovery resolves it — no extra reapply needed.
-    startNodeLocalDiscovery(store);
-    startMatterLocalDiscovery(store);
+    startAllDiscovery(store);
   } catch (e) {
     console.error(
       "[Provision] Post-provision syncHomeWithNodes failed (non-blocking):",
@@ -133,12 +143,16 @@ export const useProvision = (): UseProvisionReturn => {
   const toast = useToast();
   const { t } = useTranslation();
   const { store, syncHomeWithNodes } = useCDF();
-  const { ssid, password, shouldSave } = useLocalSearchParams<{
+  const params = useLocalSearchParams<{
     ssid?: string;
     password?: string;
     /** "1" when the Wi-Fi screen's "Save network" box was ticked. */
     shouldSave?: string;
+    popCode?: string;
+    [BLE_CONTROL_FLOW_PARAM]?: string;
   }>();
+  const { ssid, password, shouldSave, popCode } = params;
+  const isBleControlFlow = params[BLE_CONTROL_FLOW_PARAM] === "true";
 
   // State — always start with the default 5-stage list. The actual flow
   // (chal-resp / on-network / MQTT) is detected inside `startProvisioning`
@@ -162,6 +176,7 @@ export const useProvision = (): UseProvisionReturn => {
   const stepsScrollViewRef = useRef<ScrollView>(null);
   const stagesRef = useRef<ProvisionStage[]>(stages);
   const isChallengeResponseFlowRef = useRef(false);
+  const isBleControlFlowRef = useRef(isBleControlFlow);
   const isOnNetworkFlowRef = useRef(false);
   const provisionedNodeRef = useRef<ESPCDFNode | null>(null);
   const hasStartedProvisioningRef = useRef(false);
@@ -227,9 +242,9 @@ export const useProvision = (): UseProvisionReturn => {
             // Completing the second-to-last step activates setting-up —
             // reset Neo sub-status so stale reconnect/timezone text is gone.
             if (stageId === newStages.length - 1) {
-              nextStage.description = t(
-                "device.provision.setup.checkingNodeOnline"
-              );
+              nextStage.description = isBleControlFlowRef.current
+                ? t("device.provision.bleControl.settingUpNodeDescription")
+                : t("device.provision.setup.checkingNodeOnline");
               nextStage.error = undefined;
             }
           }
@@ -378,6 +393,9 @@ export const useProvision = (): UseProvisionReturn => {
         case PROVISION_SETUP_PROGRESS_MESSAGES.UPDATING_NODE_TIMEZONE:
           description = t("device.provision.setup.updatingNodeTimezone");
           break;
+        case ESPCDFBleControlProgressMessages.VERIFYING_BLE:
+          description = t("device.provision.bleControl.verifyingBle");
+          break;
         case PROVISION_SETUP_PROGRESS_MESSAGES.COMPLETE:
           description = t("device.provision.setup.complete");
           break;
@@ -404,6 +422,25 @@ export const useProvision = (): UseProvisionReturn => {
       scrollToBottom();
     },
     [scrollToBottom, t]
+  );
+
+  /** Live detail on the BLE control setup step (stage 2). */
+  const updateBleSetupStageDescription = useCallback(
+    (message: string) => {
+      setStages((prevStages) => {
+        const newStages = [...prevStages];
+        const setupStage = newStages[1];
+        if (!setupStage || setupStage.status !== "pending") {
+          return prevStages;
+        }
+        setupStage.description = message;
+        setupStage.error = undefined;
+        stagesRef.current = newStages;
+        return newStages;
+      });
+      scrollToBottom();
+    },
+    [scrollToBottom]
   );
 
   // Handle add device success
@@ -478,9 +515,12 @@ export const useProvision = (): UseProvisionReturn => {
 
     switch (response.status) {
       case ESPCDFProvisionResponseStatus.SUCCEED:
-        // On-network flow: stage 1 completes when cloud confirms the mapping;
-        // stage 2 ("Setting up Node") completes via Continue (same as chal-resp).
-        if (isOnNetworkFlowRef.current) {
+        if (isBleControlFlowRef.current) {
+          const bleStageId = BLE_CONTROL_MESSAGE_STAGE_MAP[message];
+          if (bleStageId !== undefined) {
+            updateChallengeResponseStage(bleStageId, false);
+          }
+        } else if (isOnNetworkFlowRef.current) {
           if (ON_NETWORK_MESSAGE_STAGE_MAP[message] !== undefined) {
             updateChallengeResponseStage(
               ON_NETWORK_MESSAGE_STAGE_MAP[message]!,
@@ -504,8 +544,22 @@ export const useProvision = (): UseProvisionReturn => {
         break;
 
       case ESPCDFProvisionResponseStatus.ON_PROGRESS:
-        if (isProvisionSetupProgressMessage(message)) {
+        if (
+          isProvisionSetupProgressMessage(message) ||
+          message === ESPCDFBleControlProgressMessages.VERIFYING_BLE
+        ) {
           updateSettingUpStageDescription(message, response.data);
+          break;
+        }
+        if (isBleControlFlowRef.current) {
+          if (BLE_CONTROL_PROGRESS_VALUES.includes(message)) {
+            updateBleSetupStageDescription(message);
+            break;
+          }
+          const chalRespStageId = CHAL_RESP_MESSAGE_STAGE_MAP[message];
+          if (chalRespStageId !== undefined) {
+            updateChallengeResponseStage(chalRespStageId, false);
+          }
           break;
         }
         if (
@@ -543,6 +597,7 @@ export const useProvision = (): UseProvisionReturn => {
     updateChallengeResponseStage,
     updateStageStatus,
     updateSettingUpStageDescription,
+    updateBleSetupStageDescription,
     markStage3AsComplete,
     scrollToBottom,
   ]);
@@ -559,7 +614,7 @@ export const useProvision = (): UseProvisionReturn => {
     const stage = currentStages[loadingStageIndex];
     if (!stage) return;
 
-    if (isOnNetworkFlowRef.current || isChallengeResponseFlowRef.current) {
+    if (isOnNetworkFlowRef.current || isChallengeResponseFlowRef.current || isBleControlFlowRef.current) {
       updateChallengeResponseStage(stage.id, true, errorMessage);
     } else {
       const stageIdToMessage: Record<number, string> = {
@@ -629,11 +684,6 @@ export const useProvision = (): UseProvisionReturn => {
         setStages(getOnNetworkProvisionStages(t));
         stagesRef.current = getOnNetworkProvisionStages(t);
 
-        console.log("[useProvision] on-network branch: starting", {
-          hasDeviceInfo: !!onNetworkDeviceInfo,
-          currentHomeId,
-          hasPop: !!onNetworkDevicePop,
-        });
         if (!onNetworkDeviceInfo) {
           hasStartedProvisioningRef.current = false;
           handleProvisionError(
@@ -649,10 +699,6 @@ export const useProvision = (): UseProvisionReturn => {
           pop: onNetworkDevicePop,
           onProgress: handleProvisionUpdate,
         });
-        console.log(
-          "[useProvision] on-network addOnNetworkDevice returned",
-          { gotNode: !!node, nodeId: node?.id }
-        );
 
         if (node) {
           // Clear stashed device info before navigating away.
@@ -665,6 +711,35 @@ export const useProvision = (): UseProvisionReturn => {
           toast.showError(
             t("device.errors.nodeNotFound")
           );
+        }
+        return;
+      }
+
+      if (isBleControlFlowRef.current) {
+        isChallengeResponseFlowRef.current = false;
+        const bleStages = getBleControlProvisionStages(t);
+        setStages(bleStages);
+        stagesRef.current = bleStages;
+
+        if (!user.__storeCallbacks) {
+          hasStartedProvisioningRef.current = false;
+          handleProvisionError(new Error(t("device.errors.missingProvisionData")));
+          return;
+        }
+
+        const routePop = Array.isArray(popCode) ? popCode[0] : popCode;
+        const node = await user.addBleOnlyDevice({
+          provisioningDevice: device,
+          groupId: currentHomeId,
+          pop: typeof routePop === "string" ? routePop : undefined,
+          onProgress: handleProvisionUpdate,
+        });
+
+        if (node) {
+          await handleAddDeviceSuccess(node);
+        } else {
+          hasStartedProvisioningRef.current = false;
+          toast.showError(t("device.errors.nodeNotFound"));
         }
         return;
       }
@@ -699,7 +774,7 @@ export const useProvision = (): UseProvisionReturn => {
       hasStartedProvisioningRef.current = false; // Reset on error so it can retry
       handleProvisionError(error);
     }
-  }, [user, device, onNetworkDeviceInfo, onNetworkDevicePop, store, currentHomeId, ssid, password, t, handleProvisionUpdate, handleAddDeviceSuccess, handleProvisionError, toast]);
+  }, [user, device, onNetworkDeviceInfo, onNetworkDevicePop, store, currentHomeId, ssid, password, popCode, t, handleProvisionUpdate, handleAddDeviceSuccess, handleProvisionError, toast]);
 
   // A stage that errored out means provisioning stopped part-way.
   const hasFailure = useMemo(
@@ -775,6 +850,7 @@ export const useProvision = (): UseProvisionReturn => {
       };
 
       try {
+        const bleControlSupported = await supportsBleControl(device);
         await device.retryNetworkCredentials(
           ssid as string,
           retryPassword,
@@ -786,7 +862,13 @@ export const useProvision = (): UseProvisionReturn => {
         const { timezoneLiveVerify } = getFeatures();
         const node =
           user && retriedNodeId
-            ? await finalizeProvisionedNode(user, retriedNodeId, timezoneLiveVerify)
+            ? await finalizeProvisionedNode(
+                user,
+                retriedNodeId,
+                timezoneLiveVerify,
+                bleControlSupported,
+                bleMetadataFromSession(device)
+              )
             : null;
         if (!node) {
           throw new Error(t("device.errors.nodeNotFound"));

@@ -11,6 +11,7 @@ This document provides detailed information on how to configure and customize th
   - [Version Information](#version-information)
   - [SDK Configuration](#sdk-configuration)
   - [Feature Flags](#feature-flags)
+  - [BLE discovery](#ble-discovery)
   - [Third-Party Auth (OAuth)](#third-party-auth-oauth)
   - [Deep Links](#deep-links)
   - [Matter Configuration](#matter-configuration)
@@ -125,6 +126,17 @@ No level can enable what a lower level disabled. Set a variable to `false` to tu
 | `ENABLE_CDF_AUTOSYNC`     | Automatic CDF data synchronization | `true`  |
 
 > **Note:** `ENABLE_NOTIFICATIONS` only controls whether the notification feature is active in the app. For Android push notifications to be delivered, you must also provide a valid [`android/app/google-services.json`](#android-push-notifications-google-servicesjson).
+
+---
+
+### BLE discovery
+
+While Bluetooth is on and the app is in the foreground, the app scans for devices whose advertised name starts with a prefix, and evaluates the scan as one radar pass per interval. A device seen for the first time is reported found at once. A found device that is not seen for a whole pass is reported lost; there is no other timer. A device with an open BLE control session is not reported lost. Set both keys in both region files (the key set must match). A blank or invalid value keeps the default.
+
+| Variable                | Description                                    | Default |
+| ----------------------- | ---------------------------------------------- | ------- |
+| `BLE_NAME_PREFIX`       | Advertised names must start with this          | `PROV_` |
+| `BLE_RADAR_INTERVAL_MS` | Length of one radar pass, in milliseconds      | `5000`  |
 
 ---
 

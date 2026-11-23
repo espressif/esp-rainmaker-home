@@ -45,9 +45,7 @@ const Settings = observer(() => {
   const { t } = useTranslation();
   const {
     node,
-    device,
     displayName,
-    isConnected,
     isPrimary,
     settingsDisabled,
     deviceName,
@@ -138,7 +136,6 @@ const Settings = observer(() => {
               setIsEditingName={setIsEditingName}
               onSave={handleSaveDeviceName}
               isSaving={isSavingName}
-              isConnected={isConnected}
               disabled={settingsDisabled}
               maxNameLength={maxNameLength}
             />
@@ -147,9 +144,6 @@ const Settings = observer(() => {
           <DeviceInfo
             node={node}
             nodeConfig={node.nodeConfig}
-            device={device}
-            otaInfo={otaInfo}
-            disabled={settingsDisabled}
           />
 
           <DeviceRoomAssignment node={node} disabled={!isPrimary} />

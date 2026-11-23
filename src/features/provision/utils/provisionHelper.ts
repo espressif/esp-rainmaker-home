@@ -6,6 +6,7 @@
 
 import type { ProvisionStatus } from "@src/types/global";
 import {
+  ESPCDFBleControlProgressMessages,
   ESPCDFOnNetworkProgressMessages,
   ESPCDFProvProgressMessages,
 } from "@store";
@@ -146,6 +147,32 @@ export const getOnNetworkProvisionStages = (t: any): ProvisionStage[] => [
 ];
 
 /**
+ * Stages for BLE-only onboarding (skip Wi-Fi): association → BLE setup → node setup.
+ */
+export const getBleControlProvisionStages = (t: any): ProvisionStage[] => [
+  {
+    id: 1,
+    title: t("device.provision.challengeResponse.confirmingNodeAssociationTitle"),
+    status: "pending",
+    description: t(
+      "device.provision.challengeResponse.confirmingNodeAssociationDescription"
+    ),
+  },
+  {
+    id: 2,
+    title: t("device.provision.bleControl.setupTitle"),
+    status: "pending",
+    description: t("device.provision.bleControl.setupDescription"),
+  },
+  {
+    id: 3,
+    title: t("device.provision.bleControl.settingUpNodeTitle"),
+    status: "pending",
+    description: t("device.provision.bleControl.settingUpNodeDescription"),
+  },
+];
+
+/**
  * Maps on-network progress messages (from the SDK adaptor) to UI stage ids.
  *
  * Stage 2 (`Setting up the Node`) is marked complete by `handleAddDeviceSuccess`
@@ -196,6 +223,12 @@ export const CHAL_RESP_MESSAGE_STAGE_MAP: Record<string, number> = {
 
 /** Chal-resp UI stage id for successful Wi-Fi / device provision (SUCCEED). */
 export const CHAL_RESP_WIFI_STAGE_ID = 2;
+
+/** Maps BLE-only setup progress to UI stage 2 completion. */
+export const BLE_CONTROL_MESSAGE_STAGE_MAP: Record<string, number> = {
+  [ESPCDFOnNetworkProgressMessages.USER_NODE_MAPPING_SUCCEED]: 1,
+  [ESPCDFBleControlProgressMessages.SETUP_COMPLETE]: 2,
+};
 
 /** Re-export for backward compatibility */
 export { extractErrorMessage } from "@shared/utils/common";

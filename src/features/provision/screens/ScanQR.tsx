@@ -19,6 +19,7 @@ import {
   ScanQRFlipCameraControl,
   ScanQRFooter,
 } from "@features/provision/components";
+import { SkipWifiProvisioningDialog } from "@features/provision/components/SkipWifiProvisioningDialog";
 import {
   PERMISSION_UI_STATUS_DENIED,
   PERMISSION_UI_STATUS_REQUESTING,
@@ -57,9 +58,11 @@ const ScanQR = () => {
     handleScanAgain,
     handleScannedQRCode,
     onOverlaySizeChange,
+    skipWifiDialogProps,
   } = useScanQR();
 
   return (
+    <>
     <ScreenWrapper
       style={{ ...globalStyles.screenWrapper, padding: 0 }}
       qaId="screen_wrapper_scan_qr"
@@ -134,6 +137,8 @@ const ScanQR = () => {
         ) : null}
       </View>
     </ScreenWrapper>
+    <SkipWifiProvisioningDialog {...skipWifiDialogProps} />
+    </>
   );
 };
 

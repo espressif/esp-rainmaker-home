@@ -9,7 +9,10 @@ import {
   ESPCDFProvisioningDeviceInterface,
   ESPCDFProvisioningDeviceOperations,
 } from "@store";
-import { ClaimCapabilities, ESPDevice } from "@espressif/rainmaker-neo-base-sdk";
+import {
+  ClaimCapabilities,
+  ESPDevice,
+} from "@espressif/rainmaker-neo-base-sdk";
 import { checkChallengeResponseCapability } from "../utils/helpers/provisionHelpers";
 import {
   ESPRMNEO_PROVISION_CONNECT_SUCCESS_CODE,

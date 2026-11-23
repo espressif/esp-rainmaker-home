@@ -24,6 +24,7 @@ interface ScheduleDeviceItemProps {
   onDeviceSelect: (device: ScheduleDeviceSelectionData) => void;
   onDeviceDelete: (device: ScheduleDeviceSelectionData) => void;
   treatOfflineAsOnline?: boolean;
+  isOnline?: boolean;
   qaId?: string;
 }
 
@@ -40,12 +41,17 @@ export const ScheduleDeviceItem = ({
   onDeviceSelect,
   onDeviceDelete,
   treatOfflineAsOnline = false,
+  isOnline,
   qaId,
 }: ScheduleDeviceItemProps) => {
   const { t } = useTranslation();
-  const isDeviceOnline = device.node.connectivityStatus?.isConnected || false;
+  const isDeviceOnline =
+    isOnline ?? (device.node.connectivityStatus?.isConnected || false);
   const showAsOnline = treatOfflineAsOnline || isDeviceOnline;
   const disabled = isDeviceDisabled(device);
+  const showMaxReachedBadge =
+    disabled && showAsOnline && device.isMaxScheduleReached;
+  const showOfflineBadge = disabled && !showAsOnline;
 
   return (
     <View
@@ -74,8 +80,7 @@ export const ScheduleDeviceItem = ({
           )
         }
         badgeLable={
-          disabled &&
-          (showAsOnline ? (
+          showMaxReachedBadge ? (
             <Text
               {...testProps("text_max_schedule_reached")}
               style={[globalStyles.fontXs, globalStyles.textWarning]}
@@ -83,12 +88,12 @@ export const ScheduleDeviceItem = ({
               {t("schedule.deviceSelection.maxScheduleReached")}
             </Text>
           ) : (
-            !showAsOnline && (
+            showOfflineBadge && (
               <Text style={[globalStyles.fontXs, globalStyles.textGray]}>
                 {t("layout.shared.offline")}
               </Text>
             )
-          ))
+          )
         }
       />
     </View>

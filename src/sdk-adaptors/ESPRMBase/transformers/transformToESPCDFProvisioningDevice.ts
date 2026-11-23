@@ -5,7 +5,8 @@
  */
 
 import { ESPCDFProvisioningDevice, ESPCDFProvisioningDeviceInterface, ESPCDFProvisioningDeviceOperations, } from "@store";
-import { ESPDevice, ChallengeResponseHelper, ClaimCapabilities } from "@espressif/rainmaker-base-sdk";
+import { BleControlHelper, ESPDevice, ChallengeResponseHelper, ClaimCapabilities } from "@espressif/rainmaker-base-sdk";
+import { mirrorSessionPopOnRaw } from "@shared/utils/bleControl/provision";
 
 /**
  * Transforms ESPDevice from the RainMaker SDK to ESPCDFProvisioningDevice format.
@@ -44,7 +45,11 @@ export function transformToESPCDFProvisioningDevice(
         },
 
         async setProofOfPossession(pop: string): Promise<boolean> {
-            return await espDevice.setProofOfPossession(pop);
+            const session = await espDevice.setProofOfPossession(pop);
+            if (session) {
+                mirrorSessionPopOnRaw(espDevice, pop);
+            }
+            return session;
         },
 
         async initializeSession(): Promise<boolean> {
@@ -98,6 +103,11 @@ export function transformToESPCDFProvisioningDevice(
             return isChallengeResponseSupported;
         },
 
+        async checkBleControlSupport(): Promise<boolean> {
+            const versionInfo = await espDevice.getDeviceVersionInfo();
+            return BleControlHelper.checkBleControlCapability(versionInfo);
+        },
+
         async resetWifiStatus(): Promise<boolean> {
             return await espDevice.resetWifiStatus();
         },
@@ -124,7 +134,7 @@ export function transformToESPCDFProvisioningDevice(
         username: espDevice.username,
         versionInfo: espDevice.versionInfo,
         capabilities: espDevice.capabilities,
-        advertisementData: (espDevice as any).advertisementData,
+        advertisementData: espDevice.advertisementData,
         operations: operations,
         _raw: espDevice,
     };

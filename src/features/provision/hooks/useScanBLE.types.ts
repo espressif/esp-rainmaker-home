@@ -6,6 +6,7 @@
 
 import { DEVICE_TYPE_LIST } from "@/config/devices.config";
 import type { ESPCDFProvisioningDevice } from "@store";
+import type { SkipWifiDialogProps } from "./useSkipWifiProvisioningOffer";
 
 /** Shared return type for native and web `useScanBLE` hook variants. */
 export interface UseScanBLEReturn {
@@ -39,4 +40,13 @@ export interface UseScanBLEReturn {
  */
 export interface UseScanBLEWebReturn extends UseScanBLEReturn {
   webNeedsUserConnect: boolean;
+}
+
+/**
+ * Native-only extension of {@link UseScanBLEReturn}. `skipWifiDialogProps`
+ * drives the skip-Wi-Fi (BLE control) offer after the session starts.
+ * Web has no BLE control, so the field stays off the shared type.
+ */
+export interface UseScanBLENativeReturn extends UseScanBLEReturn {
+  skipWifiDialogProps: SkipWifiDialogProps;
 }

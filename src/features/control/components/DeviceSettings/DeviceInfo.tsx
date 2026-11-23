@@ -13,6 +13,7 @@ import * as Clipboard from "expo-clipboard";
 // Components
 import { CollapsibleCard, InfoRow } from "@shared/components";
 import DeviceTimezone from "./DeviceTimezone";
+import DeviceSyncTime from "./DeviceSyncTime";
 
 // Styles
 import { globalStyles } from "@shared/theme/globalStyleSheet";
@@ -39,7 +40,7 @@ import {
  * Shows device ID, version, and timezone (if available).
  * @param props - Component properties containing device information
  */
-const DeviceInfo: React.FC<DeviceInfoProps> = ({ node, nodeConfig, disabled }) => {
+const DeviceInfo: React.FC<DeviceInfoProps> = ({ node, nodeConfig }) => {
   const { t } = useTranslation();
   const toast = useToast();
 
@@ -110,8 +111,9 @@ const DeviceInfo: React.FC<DeviceInfoProps> = ({ node, nodeConfig, disabled }) =
           value={storedVersion || liveVersion || "--"}
         />
 
-        {/* Timezone Row - Conditionally rendered based on device support */}
-        <DeviceTimezone node={node} disabled={disabled} />
+        {/* Timezone is BLE/LAN reachable, not cloud-online. */}
+        <DeviceTimezone node={node} />
+        <DeviceSyncTime node={node} />
       </View>
     </CollapsibleCard>
   );

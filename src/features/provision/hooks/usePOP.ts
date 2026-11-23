@@ -11,16 +11,20 @@ import { useCDF } from "@shared/hooks/useCDF";
 import { useToast } from "@shared/hooks/useToast";
 import { ESPCDFProvisioningDevice } from "@store";
 import { parseRMakerCapabilities } from "@features/provision/utils/rmakerCapabilities";
+import { navigateToWifiProvision } from "@features/provision/utils/provisionNavigation";
+import { useSkipWifiProvisioningOffer } from "@features/provision/hooks/useSkipWifiProvisioningOffer";
 
 interface UsePOPReturn {
   popCode: string;
   isLoading: boolean;
   setPopCode: (code: string) => void;
   handleVerify: () => Promise<void>;
+  skipWifiDialogProps: import("@features/provision/hooks/useSkipWifiProvisioningOffer").SkipWifiDialogProps;
 }
 
 /**
  * Custom hook for POP screen business logic
+ * After verify, offers skip-Wi-Fi (BLE-only) onboarding when the device supports it, else continues to Wi-Fi.
  */
 export const usePOP = (): UsePOPReturn => {
   const { t } = useTranslation();
@@ -30,6 +34,7 @@ export const usePOP = (): UsePOPReturn => {
     hasCameraClaim?: string;
   }>();
   const toast = useToast();
+  const { offerIfSupported, skipWifiDialogProps } = useSkipWifiProvisioningOffer();
 
   const device: ESPCDFProvisioningDevice = store?.nodeStore?.connectedDevice as ESPCDFProvisioningDevice;
   const softAPDeviceInfo = store.nodeStore.softAPDeviceInfo;
@@ -43,7 +48,7 @@ export const usePOP = (): UsePOPReturn => {
   /**
    * Navigate to the next screen based on claiming capability
    */
-  const navigateToNextScreen = (deviceName: string, pop: string) => {
+  const navigateToNextScreen = async (deviceName: string, pop: string) => {
     if (hasClaimCap) {
       router.push({
         pathname: "/(provision)/Claiming",
@@ -51,11 +56,17 @@ export const usePOP = (): UsePOPReturn => {
           isCameraDevice: hasCameraClaim ? "true" : "false",
         },
       });
+      return;
+    }
+
+    const continueToWifi = () => {
+      navigateToWifiProvision(router, { popCode: pop, deviceName });
+    };
+
+    if (device) {
+      await offerIfSupported(device, pop, continueToWifi);
     } else {
-      router.push({
-        pathname: "/(provision)/Wifi",
-        params: { popCode: pop, deviceName },
-      });
+      continueToWifi();
     }
   };
 
@@ -131,8 +142,7 @@ export const usePOP = (): UsePOPReturn => {
         await device.setProofOfPossession(popCode);
         await device.initializeSession();
 
-        // Navigate to the next screen based on claiming capability
-        navigateToNextScreen(device.name, popCode);
+        await navigateToNextScreen(device.name, popCode);
       } else {
         toast.showError(t("device.errors.deviceNotConnected"));
       }
@@ -148,5 +158,6 @@ export const usePOP = (): UsePOPReturn => {
     isLoading,
     setPopCode,
     handleVerify,
+    skipWifiDialogProps,
   };
 };

@@ -24,11 +24,23 @@ export const SNAPSHOT_CONFIG = {
   persistDelayMs: 1_500,
 } as const;
 
-/** The CDF-facing snapshot config, or `undefined` when the snapshot is switched off. */
+/**
+ * The CDF-facing snapshot config, or `undefined` when the snapshot is switched off.
+ * @param storage - Where the snapshot JSON is kept.
+ * @param options - Restore options added to the defaults here, e.g.
+ *   `restoreNode`: builds a live node for a saved one, so it can be controlled
+ *   before the first live sync; omitted means every node waits.
+ */
 export function snapshotConfigFor(
   storage: ESPCDFStorageAdapterInterface,
+  options?: ESPCDFSnapshotConfig["options"],
 ): ESPCDFSnapshotConfig | undefined {
   if (!SNAPSHOT_CONFIG.enabled) return undefined;
   const { maxAgeMs, liveTimeoutMs, persistDelayMs } = SNAPSHOT_CONFIG;
-  return { storage, maxAgeMs, liveTimeoutMs, persistDelayMs };
+  return {
+    storage,
+    maxAgeMs,
+    persistDelayMs,
+    options: { liveTimeoutMs, ...options },
+  };
 }

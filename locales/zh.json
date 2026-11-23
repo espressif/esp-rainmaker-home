@@ -600,6 +600,7 @@
     "availableOnWLAN": "在 WLAN 上可用",
     "reachability": {
       "wlan": "WLAN",
+      "ble": "BLE",
       "bridge": "桥接",
       "controller": "控制器"
     },
@@ -716,6 +717,19 @@
         "confirmingNodeAssociationDescription": "正在通过本地网络验证设备与您账户的关联",
         "settingUpNodeTitle": "正在设置节点",
         "settingUpNodeDescription": "正在等待设备上线…"
+      },
+      "skipWifi": {
+        "title": "跳过 Wi-Fi 配网？",
+        "message": "此设备无需 Wi-Fi 即可通过蓝牙控制。是否跳过 Wi-Fi 配网？",
+        "yes": "是",
+        "no": "否"
+      },
+      "bleControl": {
+        "setupTitle": "正在设置蓝牙本地控制",
+        "setupDescription": "正在通过蓝牙同步设备配置…",
+        "settingUpNodeTitle": "正在设置节点",
+        "settingUpNodeDescription": "正在验证蓝牙连接并设置时区…",
+        "verifyingBle": "正在验证蓝牙本地控制…"
       }
     },
     "claiming": {
@@ -900,6 +914,10 @@
       "searchTimezone": "搜索时区...",
       "noTimezonesFound": "未找到时区",
       "timezoneUpdatedSuccess": "时区更新成功",
+      "syncTime": "同步时间",
+      "syncButton": "同步",
+      "timeSyncedSuccess": "时间已同步。",
+      "timeSyncFailed": "同步时间失败。",
       "guide": "指南",
       "operationsTitle": "操作",
       "reboot": "重启",
@@ -930,7 +948,14 @@
       "registrationTokenNotAvailable": "您尚未登录，请登录后重试。",
       "updateDeviceList": "更新设备列表",
       "deviceListUpdated": "已请求刷新设备列表",
-      "deviceListUpdateFailed": "无法刷新设备列表，请重试。"
+      "deviceListUpdateFailed": "无法刷新设备列表，请重试。",
+      "configureWifi": "配置 Wi-Fi",
+      "wifiProvisioningConnecting": "正在连接...",
+      "wifiProvisioningBleRequired": "无法通过蓝牙连接设备。请确保设备已通电并靠近手机，然后重试。",
+      "wifiProvisioningSessionFailed": "BLE 会话失败，无法打开 Wi-Fi 配网。",
+      "wifiProvisioningNoCapability": "此设备不支持通过 BLE 配置 Wi-Fi。",
+      "wifiProvisioningSuccess": "Wi-Fi 配置成功",
+      "wifiProvisioningFailed": "Wi-Fi 配网失败，请重试。"
     },
     "identify": {
       "action": "识别",
@@ -984,7 +1009,16 @@
       "deviceNameTooLong": "名称过长，此设备最多支持 32 个英文字符（约 10 个中文字）。"
     },
     "status": {
-      "outOfSync": "不同步"
+      "outOfSync": "不同步",
+      "lastKnownOutOfRange": "上次已知 · 设备不在范围内",
+      "savedOnCouldNotReach": "已保存到 {{succeeded}}。无法连接 {{failed}}。",
+      "couldNotReach": "无法连接 {{failed}}。",
+      "outOfRangeSaveAnyway": "无法连接 {{devices}}，将不会更新。仍要保存吗？",
+      "deletedButOutOfRange": "已删除，但 {{failed}} 不在范围内，在您靠近设备再次删除之前，它会继续运行此项。",
+      "deletedButOutOfRangeMany": "已删除，但 {{failed}} 不在范围内，在您靠近设备再次删除之前，它会继续运行此项。",
+      "enabledOnCouldNotReach": "已在 {{succeeded}} 上开启。无法连接 {{failed}}。",
+      "disabledOnCouldNotReach": "已在 {{succeeded}} 上关闭。无法连接 {{failed}}。",
+      "ranOnCouldNotReach": "已在 {{succeeded}} 上运行。无法连接 {{failed}}。"
     },
     "errors": {
       "connectionFailed": "连接失败",
@@ -1307,7 +1341,6 @@
       "scheduleDeletionFailed": "删除定时失败",
       "scheduleNotFound": "未找到定时",
       "noSchedules": "未找到定时",
-      "scheduleSyncFailed": "定时同步失败",
       "fallback": "出错了，请稍后重试。"
     },
     "createSchedule": {
@@ -1321,7 +1354,6 @@
       "scheduleUpdatedSuccessfully": "定时更新成功",
       "scheduleCreatedSuccessfully": "定时创建成功",
       "scheduleDeletedSuccessfully": "定时删除成功",
-      "scheduleSyncSuccessfully": "定时同步成功",
       "someDevicesFailedUpdate": "部分设备更新定时失败",
       "someDevicesFailedDelete": "部分设备删除定时失败",
       "someDevicesNotConnected": "部分设备离线",
@@ -1583,7 +1615,6 @@
       "defaultChat": "聊天",
       "addAgentToChat": "添加智能体到聊天",
       "updateSuccess": "智能体 ID 更新成功",
-      "devicesUpdated": "{{count}} 个设备已更新",
       "devicesUpdatedCount": "{{count}} 个设备成功更新",
       "devicesUpdatedPartial": "{{total}} 个设备中的 {{successful}} 个成功更新",
       "updateError": "更新智能体 ID 失败",

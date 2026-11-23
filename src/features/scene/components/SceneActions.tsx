@@ -17,6 +17,7 @@ import { SceneActionsProps } from "@src/types/global";
  * @param displayDeviceName - Display device name
  * @param action - Action object
  * @param onActionPress - Handler for action press events
+ * @param isOutOfSync - Whether this node holds an out-of-sync mark
  * @param qaId - Optional QA identifier for testing
  */
 const SceneActions = ({
@@ -24,6 +25,7 @@ const SceneActions = ({
   displayDeviceName,
   action,
   onActionPress,
+  isOutOfSync,
   qaId,
 }: SceneActionsProps & { qaId?: string }) => {
   return (
@@ -33,6 +35,7 @@ const SceneActions = ({
       device={device.type ?? ""}
       actions={action}
       onPress={() => onActionPress(device.name)}
+      isOutOfSync={isOutOfSync}
     />
   );
 };

@@ -27,6 +27,7 @@ import {
   ScanningAnimation,
   NoDevicesFound,
 } from "@features/provision/components";
+import { SkipWifiProvisioningDialog } from "@features/provision/components/SkipWifiProvisioningDialog";
 
 // Utils
 import { testProps } from "@shared/utils/testProps";
@@ -62,6 +63,7 @@ const ScanBLE = () => {
     handleBleDeviceConnect,
     handleAgentTermsComplete,
     handleAgentTermsClose,
+    skipWifiDialogProps,
   } = useScanBLE();
 
   // Show Bluetooth disabled screen if Bluetooth is off
@@ -225,6 +227,7 @@ const ScanBLE = () => {
         onClose={handleAgentTermsClose}
         onComplete={handleAgentTermsComplete}
       />
+      <SkipWifiProvisioningDialog {...skipWifiDialogProps} />
     </>
   );
 };

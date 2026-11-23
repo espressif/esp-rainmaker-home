@@ -11,6 +11,7 @@ import {
   PROVISION_ADD_DEVICE_SELECTION_ROUTE,
   PROVISION_SCAN_QR_ROUTE,
 } from "@features/provision/constants";
+import { stopBleDiscovery } from "@integrations/bleDiscovery";
 
 /**
  * Opens the add-device flow; secondary users get the restriction screen.
@@ -21,6 +22,7 @@ export const useAddDeviceNavigation = (): (() => void) => {
   const { store } = useCDF();
 
   return useCallback(() => {
+    stopBleDiscovery();
     const isPrimary = store.getCurrentHome()?.isPrimaryUser ?? false;
     router.push({
       pathname: isPrimary

@@ -9,6 +9,8 @@ import { Animated, Easing } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { useCDF } from "@shared/hooks/useCDF";
+import { useSkipWifiProvisioningOffer } from "@features/provision/hooks/useSkipWifiProvisioningOffer";
+import { navigateToWifiProvision } from "@features/provision/utils/provisionNavigation";
 import {
   ESPCDFClaimStatus,
   ESPCDFClaimResponse,
@@ -21,6 +23,7 @@ interface UseClaimingReturn {
   errorMessage: string;
   spin: Animated.AnimatedInterpolation<string | number>;
   handleOkPress: () => void;
+  skipWifiDialogProps: import("@features/provision/hooks/useSkipWifiProvisioningOffer").SkipWifiDialogProps;
 }
 
 /**
@@ -34,6 +37,7 @@ export const useClaiming = (): UseClaimingReturn => {
   }>();
   const isCameraDevice = isCameraDeviceParam === "true";
   const device: ESPCDFProvisioningDevice = store?.nodeStore?.connectedDevice;
+  const { offerIfSupported, skipWifiDialogProps } = useSkipWifiProvisioningOffer();
 
   // State
   const [status, setStatus] = useState<ESPCDFClaimStatus>(
@@ -119,17 +123,20 @@ export const useClaiming = (): UseClaimingReturn => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [device, t]);
 
-  // Handle success - navigate to WiFi
+  // Handle success - offer skip Wi-Fi or navigate to Wi-Fi
   useEffect(() => {
-    if (status === ESPCDFClaimStatus.success) {
-      const timer = setTimeout(() => {
-        router.push({
-          pathname: "/(provision)/Wifi",
-        });
-      }, 1500);
-      return () => clearTimeout(timer);
+    if (status !== ESPCDFClaimStatus.success || !device) {
+      return;
     }
-  }, [status]);
+
+    const timer = setTimeout(() => {
+      void offerIfSupported(device, undefined, () => {
+        navigateToWifiProvision(router);
+      });
+    }, 1500);
+
+    return () => clearTimeout(timer);
+  }, [status, device, offerIfSupported]);
 
   /**
    * Handle OK button press (on error)
@@ -151,5 +158,6 @@ export const useClaiming = (): UseClaimingReturn => {
     errorMessage,
     spin,
     handleOkPress,
+    skipWifiDialogProps,
   };
 };

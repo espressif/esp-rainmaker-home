@@ -13,6 +13,8 @@ import com.oney.WebRTCModule.WebRTCModuleOptions
 import org.webrtc.audio.JavaAudioDeviceModule
 import com.app.utils.ESPAppUtilityModule
 import com.app.utils.BackupTimerChoreographerProvider
+import com.app.ble.ESPBleControlModule
+import com.app.ble.ESPBleDiscoveryModule
 import com.app.discovery.ESPDiscoveryModule
 import com.app.googlesignin.GoogleSignInModuleProvider
 import com.app.local_control.ESPLocalControlModule
@@ -44,6 +46,18 @@ class MainApplication : Application(), ReactApplication {
         ExpoReactHostFactory.getDefaultReactHost(
             context = applicationContext,
             packageList = PackageList(this).packages.apply {
+                add(object : ReactPackage {
+                    override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
+                        listOf(ESPBleControlModule(reactContext))
+                    override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
+                        emptyList()
+                })
+                add(object : ReactPackage {
+                    override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
+                        listOf(ESPBleDiscoveryModule(reactContext))
+                    override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
+                        emptyList()
+                })
                 add(object : ReactPackage {
                     override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
                         listOf(ESPProvModule(reactContext))

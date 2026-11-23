@@ -20,6 +20,7 @@ export const GUIDE_LOAD_FAILED = "load_failed";
 /** Settings quick-action tile ids (horizontal row after node info). */
 export const SETTINGS_QUICK_ACTION_AUTH_TOKEN = "auth_token";
 export const SETTINGS_QUICK_ACTION_DEVICE_LIST = "device_list";
+export const SETTINGS_QUICK_ACTION_CONFIGURE_WIFI = "configure_wifi";
 
 /** Settings screen section keys (visibility toggles in {@link useSettings}). */
 export const SETTINGS_SECTION_NAME = "name";

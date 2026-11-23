@@ -49,7 +49,6 @@ function renderField(maxNameLength?: number) {
       setIsEditingName={jest.fn()}
       onSave={onSave}
       isSaving={false}
-      isConnected
       disabled={false}
       maxNameLength={maxNameLength}
     />,
@@ -72,8 +71,7 @@ describe("DeviceName", () => {
         setIsEditingName={jest.fn()}
         onSave={jest.fn()}
         isSaving={false}
-        isConnected
-        disabled={false}
+          disabled={false}
       />,
     );
 

@@ -22,7 +22,7 @@ export function transformToESPCDFServiceParam(
         value: param.value,
         properties: Array.isArray( param.properties) ?  param.properties : [],
         bounds: param.bounds,
-        serviceName: (param as any).serviceName, // Preserve serviceName
+        serviceName: param.serviceName,
         operations: operations,
         _raw: param,
     });

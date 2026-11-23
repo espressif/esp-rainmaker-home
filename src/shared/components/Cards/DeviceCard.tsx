@@ -46,6 +46,7 @@ import { messageKeyForFailedWrite } from "@shared/utils/deviceWriteErrorMessage"
 
 // Constants
 import {
+  DEVICE_REACHABILITY_SOURCE_BLE,
   DEVICE_REACHABILITY_SOURCE_BRIDGE,
   DEVICE_REACHABILITY_SOURCE_CONTROLLER,
   DEVICE_REACHABILITY_SOURCE_LOCAL,
@@ -61,7 +62,7 @@ import { switchFrameProps } from "@shared/theme/switchFrameProps";
 import { tokens } from "@shared/theme/tokens";
 
 // Icons
-import { RadioTower, Share2, Wifi, WifiOff } from "lucide-react-native";
+import { Bluetooth, RadioTower, Share2, Wifi, WifiOff } from "lucide-react-native";
 
 import { testProps, stateTestProps } from "@shared/utils/testProps";
 import { ESPCDFDevice, ESPCDFNode } from "@store";
@@ -149,6 +150,8 @@ const DeviceCard: React.FC<DeviceCardProps> = ({
     );
   const availableLocally =
     reachabilitySource === DEVICE_REACHABILITY_SOURCE_LOCAL;
+  const availableViaBle =
+    reachabilitySource === DEVICE_REACHABILITY_SOURCE_BLE;
   const availableViaBridge =
     reachabilitySource === DEVICE_REACHABILITY_SOURCE_BRIDGE;
   const availableViaController =
@@ -293,6 +296,20 @@ const DeviceCard: React.FC<DeviceCardProps> = ({
             style={styles.reachabilityLabel}
           >
             {t("device.reachability.wlan")}
+          </Text>
+        </View>
+      )}
+      {deviceConnected && availableViaBle && (
+        <View
+          {...testProps("icon_ble_control_device_card")}
+          style={styles.reachabilityBadge}
+        >
+          <Bluetooth size={11} color={tokens.colors.lightGray} />
+          <Text
+            {...testProps("text_ble_control_device_card")}
+            style={styles.reachabilityLabel}
+          >
+            {t("device.reachability.ble")}
           </Text>
         </View>
       )}

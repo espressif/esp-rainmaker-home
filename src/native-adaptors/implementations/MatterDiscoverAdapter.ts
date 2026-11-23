@@ -90,7 +90,8 @@ function normalizedServiceTypeKey(serviceType: string): string {
   return serviceType.replace(/\.$/, "");
 }
 
-const registeredServiceTypes = new Set<string>();
+/** Normalized key → the exact service type native was started with. */
+const registeredServiceTypes = new Map<string, string>();
 const serviceTypeRefCounts = new Map<string, number>();
 
 /**
@@ -102,7 +103,9 @@ function acquireServiceType(serviceType: string): boolean {
   const key = normalizedServiceTypeKey(serviceType);
   const next = (serviceTypeRefCounts.get(key) ?? 0) + 1;
   serviceTypeRefCounts.set(key, next);
-  registeredServiceTypes.add(key);
+  if (next === 1) {
+    registeredServiceTypes.set(key, serviceType);
+  }
   return next === 1;
 }
 
@@ -194,13 +197,7 @@ export const matterLocalDiscoveryAdapter: ESPLocalDiscoveryAdapterInterface & {
       return () => {
         discoveryUpdateListener.remove();
         if (releaseServiceType(expectedServiceType)) {
-          if (
-            typeof MatterNativeDiscoveryModule?.stopDiscoveryForType === "function"
-          ) {
-            MatterNativeDiscoveryModule.stopDiscoveryForType(expectedServiceType);
-          } else {
-            MatterNativeDiscoveryModule?.stopDiscovery?.();
-          }
+          MatterNativeDiscoveryModule?.stopDiscoveryForType?.(expectedServiceType);
         }
       };
     } catch (error) {
@@ -210,13 +207,17 @@ export const matterLocalDiscoveryAdapter: ESPLocalDiscoveryAdapterInterface & {
   },
 
   /**
-   * Stops every active Matter discovery session on the native side.
+   * Stops every Matter browse this adapter started. Never the native global stop:
+   * on iOS the same module also runs the RainMaker `_esp_local_ctrl._tcp.` browse.
    */
   stopDiscovery: async (): Promise<void> => {
     try {
+      const startedServiceTypes = Array.from(registeredServiceTypes.values());
       registeredServiceTypes.clear();
       serviceTypeRefCounts.clear();
-      MatterNativeDiscoveryModule?.stopDiscovery?.();
+      startedServiceTypes.forEach((serviceType) =>
+        MatterNativeDiscoveryModule?.stopDiscoveryForType?.(serviceType),
+      );
     } catch (error) {
       console.error("[matterLocalDiscoveryAdapter] Error stopping discovery:", error);
     }
@@ -229,15 +230,10 @@ export const matterLocalDiscoveryAdapter: ESPLocalDiscoveryAdapterInterface & {
   stopDiscoveryForType: async (serviceType: string): Promise<void> => {
     try {
       const key = normalizedServiceTypeKey(serviceType);
+      const startedAs = registeredServiceTypes.get(key) ?? serviceType;
       registeredServiceTypes.delete(key);
       serviceTypeRefCounts.delete(key);
-      if (typeof MatterNativeDiscoveryModule?.stopDiscoveryForType === "function") {
-        MatterNativeDiscoveryModule.stopDiscoveryForType(serviceType);
-      } else {
-        registeredServiceTypes.clear();
-        serviceTypeRefCounts.clear();
-        MatterNativeDiscoveryModule?.stopDiscovery?.();
-      }
+      MatterNativeDiscoveryModule?.stopDiscoveryForType?.(startedAs);
     } catch (error) {
       console.error(
         "[matterLocalDiscoveryAdapter] Error stopping discovery for type:",

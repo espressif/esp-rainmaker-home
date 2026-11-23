@@ -13,6 +13,38 @@ import { useToast } from "@shared/hooks/useToast";
 import { useFocusEffect } from "@react-navigation/native";
 import { useSchedule } from "@context/schedules.context";
 import type { ESPCDFSchedule } from "@store";
+import {
+  getEntryStatusLabel,
+  summarizeNodeResults,
+} from "@shared/utils/device";
+
+/** Home whose schedules the store holds; the store is cleared only on a home change. */
+let lastLoadedHomeId: string | undefined;
+
+/**
+ * Removes store schedules that are not in the latest fetch.
+ * @param scheduleStore - CDF schedule store
+ * @param fetched - Schedules returned by `getSchedules()`
+ */
+const removeStaleSchedules = (
+  scheduleStore: {
+    schedulesList: ESPCDFSchedule[];
+    schedulesByID: { [key: string]: ESPCDFSchedule };
+    removeSchedule: (scheduleId: string) => void;
+  },
+  fetched: ESPCDFSchedule[] | undefined,
+) => {
+  if (!Array.isArray(fetched)) return;
+  const fetchedIds = new Set(fetched.map((schedule) => schedule.id));
+  scheduleStore.schedulesList
+    .map((schedule) => schedule.id)
+    .filter((id) => !fetchedIds.has(id))
+    .forEach((id) => {
+      if (scheduleStore.schedulesByID[id]) {
+        scheduleStore.removeSchedule(id);
+      }
+    });
+};
 
 /**
  * Hook for Schedules list screen
@@ -49,7 +81,8 @@ export const useSchedulesList = () => {
 
   /**
    * Loads schedules for initial / focus fetch (shows full-screen loader).
-   * Clears the store first so UI does not briefly show stale items.
+   * Clears the store only when the home changes.
+   * Removes schedules that the fetch no longer returns.
    * Stable callback (no deps) to avoid useFocusEffect recursion.
    */
   const loadSchedules = useCallback(async () => {
@@ -57,11 +90,16 @@ export const useSchedulesList = () => {
     isFetchingRef.current = true;
     try {
       setIsLoading(true);
-      scheduleStore.clear();
+      const currentHomeId = store.groupStore?.currentHomeId ?? undefined;
+      if (currentHomeId !== lastLoadedHomeId) {
+        scheduleStore.clear();
+      }
 
       const currentHome = store.getCurrentHome();
       if (currentHome && currentHome.operations.getSchedules) {
-        await currentHome.getSchedules();
+        const fetched = await currentHome.getSchedules();
+        removeStaleSchedules(scheduleStore, fetched);
+        lastLoadedHomeId = currentHomeId;
       }
     } catch (error) {
       console.error("Error fetching schedules:", error);
@@ -86,7 +124,8 @@ export const useSchedulesList = () => {
       setIsRefreshing(true);
       const currentHome = store.getCurrentHome();
       if (currentHome && currentHome.operations.getSchedules) {
-        await currentHome.getSchedules();
+        const fetched = await currentHome.getSchedules();
+        removeStaleSchedules(scheduleStore, fetched);
       }
     } catch (error) {
       console.error("Error refreshing schedules:", error);
@@ -147,18 +186,36 @@ export const useSchedulesList = () => {
 
     try {
       switch (action) {
-        case "enable": {
-          await schedule.enable();
-          toastRef.current?.showSuccess(
-            tRef.current("schedule.schedules.scheduleEnabledSuccessfully"),
-          );
-          break;
-        }
+        case "enable":
         case "disable": {
-          await schedule.disable();
-          toastRef.current?.showSuccess(
-            tRef.current("schedule.schedules.scheduleDisabledSuccessfully"),
-          );
+          const resp =
+            action === "enable"
+              ? await schedule.enable()
+              : await schedule.disable();
+          const summary = summarizeNodeResults(resp, schedule.nodes);
+          if (summary.failedIds.length === 0) {
+            toastRef.current?.showSuccess(
+              action === "enable"
+                ? tRef.current("schedule.schedules.scheduleEnabledSuccessfully")
+                : tRef.current("schedule.schedules.scheduleDisabledSuccessfully"),
+            );
+          } else if (summary.succeededIds.length > 0) {
+            const params = {
+              succeeded: summary.succeededNames.join(", "),
+              failed: summary.failedNames.join(", "),
+            };
+            toastRef.current?.showWarning(
+              action === "enable"
+                ? tRef.current("device.status.enabledOnCouldNotReach", params)
+                : tRef.current("device.status.disabledOnCouldNotReach", params),
+            );
+          } else {
+            toastRef.current?.showError(
+              tRef.current("device.status.couldNotReach", {
+                failed: summary.failedNames.join(", "),
+              }),
+            );
+          }
           break;
         }
         case "edit": {
@@ -172,10 +229,29 @@ export const useSchedulesList = () => {
           break;
         }
         case "delete": {
-          await schedule.remove();
-          toastRef.current?.showSuccess(
-            tRef.current("schedule.schedules.scheduleDeletedSuccessfully"),
-          );
+          const resp = await schedule.remove();
+          const summary = summarizeNodeResults(resp, schedule.nodes);
+          if (summary.failedIds.length === 0) {
+            toastRef.current?.showSuccess(
+              tRef.current("schedule.schedules.scheduleDeletedSuccessfully"),
+            );
+          } else if (summary.succeededIds.length > 0) {
+            toastRef.current?.showWarning(
+              summary.failedIds.length === 1
+                ? tRef.current("device.status.deletedButOutOfRange", {
+                    failed: summary.failedNames.join(", "),
+                  })
+                : tRef.current("device.status.deletedButOutOfRangeMany", {
+                    failed: summary.failedNames.join(", "),
+                  }),
+            );
+          } else {
+            toastRef.current?.showError(
+              tRef.current("device.status.couldNotReach", {
+                failed: summary.failedNames.join(", "),
+              }),
+            );
+          }
           break;
         }
         default:
@@ -200,13 +276,23 @@ export const useSchedulesList = () => {
    * Use useObserver to track MobX observable changes
    * When schedules are added/updated in the store via getSchedules(), this will automatically update
    */
-  const schedulesList = useObserver(() => {
+  const { schedulesList, statusLabels } = useObserver(() => {
     // Access scheduleStore.schedulesList inside useObserver to track MobX observable changes
-    return scheduleStore.schedulesList;
+    const list = scheduleStore.schedulesList;
+    const labels: Record<string, string | undefined> = {};
+    list.forEach((schedule) => {
+      labels[schedule.id] = getEntryStatusLabel(
+        schedule.nodes,
+        t,
+        schedule.outOfSyncMeta,
+      );
+    });
+    return { schedulesList: list, statusLabels: labels };
   });
 
   return {
     schedulesList,
+    statusLabels,
     isLoading,
     isRefreshing,
     isEditing,

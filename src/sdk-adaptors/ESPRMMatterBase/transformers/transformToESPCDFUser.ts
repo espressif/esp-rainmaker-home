@@ -17,6 +17,7 @@ import {
     MDNS_SERVICE_TYPE_MATTER_OPERATIONAL,
 } from "@shared/utils/constants";
 import { mapNodeUpdateDataToEvent } from "@shared/utils/subscriptionHelper";
+import { getSessionId, isSessionActive } from "@shared/utils/userSession";
 import { registerSubscribeRetryForUser } from "@shared/utils/matterSubscribeRetry";
 import {
     readAttributesForNodeId,
@@ -141,6 +142,25 @@ export function transformToESPCDFUser(esprmUser: ESPRMUser | null): ESPCDFUser {
      */
     let lastSubscribeSdkNodes: ESPRMNode[] = [];
 
+    const sessionId = getSessionId();
+    let latestOnNodeUpdate: ESPCDFSubscribeToNodeUpdatesRequestParams["onNodeUpdate"];
+
+    /**
+     * One handler for the life of this transformer, so a repeat subscribe adds
+     * no second callback to the channels' per-node sets. Reads
+     * `lastSubscribeSdkNodes` when it runs, so it sees the latest snapshot.
+     */
+    const handleNodeUpdate = (update: ESPNodeUpdateData) => {
+        if (!isSessionActive(sessionId)) return;
+
+        const shadow = rewriteMatterShadowPayload(
+            update,
+            lastSubscribeSdkNodes,
+        );
+        const routedUpdate = shadow ? { ...update, payload: shadow } : update;
+        latestOnNodeUpdate?.(mapNodeUpdateDataToEvent(routedUpdate));
+    };
+
     const matterOperations = {
         async getGroups(): Promise<ESPCDFPaginatedAPIResponse<ESPCDFGroup[]>> {
             const response = await esprmUser.getGroups({
@@ -240,106 +260,7 @@ export function transformToESPCDFUser(esprmUser: ESPRMUser | null): ESPCDFUser {
                 "[matterTransformToESPCDFUser]",
             );
 
-            const handleNodeUpdate = (update: ESPNodeUpdateData) => {
-                // Matter subscription updates arrive with a flat payload
-                // keyed `cluster_<id>_attr_<id>` for clusters the matter
-                // SDK's transform doesn't know (RVC, PowerSource, …). The
-                // shadow-style consumer (`handleNodeParamsChanged`) can't
-                // route those, so the UI never updates. Rebuild the
-                // payload through the matter param's own resolver so the
-                // existing pipeline applies the decoded value to the
-                // matching device/param.
-                //
-                // Diagnostic logs (A/B/C/D) trace the matter-update routing
-                // so a missed UI render can be pinpointed:
-                //  A — handler invoked at all (rules out channel-instance
-                //      mismatch / SDK channel-list duplication)
-                //  B — `rewriteMatterShadowPayload` returned a shadow OR
-                //      returned `undefined` because no param matched
-                //  C — final payload shape that we hand to the CDF caller
-                //      (helps verify `handleNodeParamsChanged` receives the
-                //      shadow it expects)
-                //  D — confirm the SDK-side device tree exposes the
-                //      entityName/paramName referenced by the shadow
-                console.log(
-                    "[matterTransformToESPCDFUser] handleNodeUpdate A: nodeId=",
-                    update.nodeId,
-                    "metadata=",
-                    update.metadata,
-                    "payloadKeys=",
-                    update.payload && typeof update.payload === "object"
-                        ? Object.keys(update.payload as object)
-                        : update.payload,
-                );
-                const shadow = rewriteMatterShadowPayload(
-                    update,
-                    lastSubscribeSdkNodes,
-                );
-                console.log(
-                    "[matterTransformToESPCDFUser] handleNodeUpdate B: shadow=",
-                    shadow ?? "(undefined — no param match, payload dropped by CDF)",
-                );
-                const routedUpdate: ESPNodeUpdateData = shadow
-                    ? { ...update, payload: shadow }
-                    : update;
-                console.log(
-                    "[matterTransformToESPCDFUser] handleNodeUpdate C: routedPayload=",
-                    routedUpdate.payload,
-                );
-                const nodeUpdateEvent = mapNodeUpdateDataToEvent(routedUpdate);
-                params.onNodeUpdate?.(nodeUpdateEvent);
-
-                // Diagnostic D: after dispatch, confirm the SDK-side device
-                // tree the CDF mirror was built from actually exposes the
-                // entityName/paramName referenced by the shadow. If this
-                // logs `sdkDeviceFound=false` or `sdkParamFound=false`, the
-                // CDF can't route the shadow even though we built it
-                // correctly — the bug is the device/param name not
-                // matching what the CDF mirror has, NOT the shadow.
-                if (shadow) {
-                    const sdkNode = lastSubscribeSdkNodes.find(
-                        (n) => n.id === update.nodeId,
-                    );
-                    const sdkDevices = (
-                        sdkNode as unknown as {
-                            nodeConfig?: {
-                                devices?: {
-                                    name?: string;
-                                    params?: { name?: string }[];
-                                }[];
-                            };
-                        }
-                    )?.nodeConfig?.devices;
-                    for (const [entityName, fields] of Object.entries(shadow)) {
-                        const sdkDevice = sdkDevices?.find(
-                            (d) => d?.name === entityName,
-                        );
-                        const sdkDeviceFound = !!sdkDevice;
-                        const sdkParamNames = sdkDevice?.params
-                            ?.map((p) => p?.name)
-                            .filter(Boolean) as string[] | undefined;
-                        for (const paramName of Object.keys(fields)) {
-                            const sdkParamFound =
-                                !!sdkParamNames?.includes(paramName);
-                            console.log(
-                                "[matterTransformToESPCDFUser] handleNodeUpdate D:",
-                                "nodeId=",
-                                update.nodeId,
-                                "entity=",
-                                entityName,
-                                "param=",
-                                paramName,
-                                "sdkDeviceFound=",
-                                sdkDeviceFound,
-                                "sdkParamFound=",
-                                sdkParamFound,
-                                "sdkParamNames=",
-                                sdkParamNames,
-                            );
-                        }
-                    }
-                }
-            };
+            latestOnNodeUpdate = params.onNodeUpdate ?? latestOnNodeUpdate;
 
             // Capture for the matter retry helper. Recorded BEFORE the
             // initial subscribe-all so a transport added mid-flight can

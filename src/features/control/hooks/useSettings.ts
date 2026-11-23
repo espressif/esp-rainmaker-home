@@ -14,7 +14,7 @@ import { router, useLocalSearchParams, useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { getFeatures } from "@config/features.config";
 import { useCDF } from "@shared/hooks/useCDF";
-import { hasActiveControlPath } from "@shared/utils/device";
+import { getNodeReachability } from "@shared/utils/device";
 import {
   canRenameWithoutNameParam,
   DEVICE_NAME_PROBLEM_MESSAGE_KEYS,
@@ -48,6 +48,7 @@ import {
   buildSettingsQuickActions,
   getNodeReadmeUrl,
   isNodeDeleteSuccess,
+  isNodeSettingsWritable,
   isSettingsDisabled,
   resolveRmakerAuthUpdateToastKind,
   resolveSettingsDevice,
@@ -58,12 +59,20 @@ import {
 } from "@features/control/utils/settingsHelpers";
 import { ESPCDFDevice, ESPCDFNode } from "@store";
 import type { OTAInfo } from "@src/types/global";
+import {
+  nodeSupportsLaterWifiProvisioning,
+  prepareBleWifiLaterProvision,
+} from "@features/provision/utils/bleWifiLaterProvision";
+import { navigateToBleWifiLaterProvision } from "@features/provision/utils/provisionNavigation";
 
 export interface UseSettingsReturn {
   node: ESPCDFNode | undefined;
   device: ESPCDFDevice | undefined;
   displayName: string;
-  isConnected: boolean;
+  /** Any control path up (LAN, cloud, BLE, …). */
+  isReachable: boolean;
+  /** Node config exposes at least one writable settings surface. */
+  isWritable: boolean;
   isPrimary: boolean;
   settingsDisabled: boolean;
   deviceName: string;
@@ -145,14 +154,14 @@ export const useSettings = (): UseSettingsReturn => {
   // Read during render (Settings is an observer) so a rename shows at once.
   const displayName = device && node ? getDeviceDisplayName(device, node) : "";
 
-  // Cloud connectivity alone is not enough: some nodes are LAN-only and report
-  // `isConnected: false` forever, so ask for any live control path instead.
-  const registeredTransports = node
-    ? store?.subscriptionStore?.registeredTransports?.[node.id]
-    : undefined;
-  const isConnected = hasActiveControlPath(node, registeredTransports);
+  const isReachable = node ? getNodeReachability(node).reachable : false;
+  const isWritable = isNodeSettingsWritable(node);
   const isPrimary = node?.isPrimaryUser ?? false;
-  const settingsDisabled = isSettingsDisabled(isPrimary, isConnected);
+  const settingsDisabled = isSettingsDisabled(
+    isPrimary,
+    isReachable,
+    isWritable,
+  );
 
   const [deviceName, setDeviceName] = useState("");
   const [isEditingName, setIsEditingName] = useState(false);
@@ -168,6 +177,8 @@ export const useSettings = (): UseSettingsReturn => {
   const [isUpdatingAuthToken, setIsUpdatingAuthToken] = useState(false);
   const [isUpdatingDeviceList, setIsUpdatingDeviceList] = useState(false);
   const [showRemoveDeviceDialog, setShowRemoveDeviceDialog] = useState(false);
+  const [isPreparingWifiProvisioning, setIsPreparingWifiProvisioning] =
+    useState(false);
   const [validSection, setValidSection] = useState<string[]>([
     ...SETTINGS_DEFAULT_SECTIONS,
   ]);
@@ -220,6 +231,10 @@ export const useSettings = (): UseSettingsReturn => {
   const showUpdateAuthToken = shouldShowUpdateAuthToken(node, isPrimary);
   const showUpdateDeviceList = shouldShowUpdateDeviceList(node, isPrimary);
   const otaFeatureEnabled = getFeatures().ota;
+  // The Wi-Fi-configured set is observable, so a plain read on each render is correct.
+  // Primary-only, like the other quick actions.
+  const showWifiProvisioning =
+    node && isPrimary ? nodeSupportsLaterWifiProvisioning(node) : false;
 
   /**
    * Re-pushes the signed-in refresh token to `esp.service.rmaker-user-auth`.
@@ -473,6 +488,39 @@ export const useSettings = (): UseSettingsReturn => {
 
   const { isIdentifying, identify } = useIdentifyAction(performIdentify);
 
+  /**
+   * Opens a BLE provision session then the Wi-Fi credential screen.
+   * Does not re-run user-node association.
+   */
+  const handleConfigureWifi = useCallback(async () => {
+    if (!node || !store || isPreparingWifiProvisioning) {
+      return;
+    }
+
+    setIsPreparingWifiProvisioning(true);
+    try {
+      const result = await prepareBleWifiLaterProvision(store, node);
+      if (!result.ok) {
+        let messageKey: string;
+        switch (result.reason) {
+          case "session":
+            messageKey = "device.settings.wifiProvisioningSessionFailed";
+            break;
+          case "capability":
+            messageKey = "device.settings.wifiProvisioningNoCapability";
+            break;
+          default:
+            messageKey = "device.settings.wifiProvisioningBleRequired";
+        }
+        toast.showError(t(messageKey));
+        return;
+      }
+      navigateToBleWifiLaterProvision(routerNav, node.id);
+    } finally {
+      setIsPreparingWifiProvisioning(false);
+    }
+  }, [isPreparingWifiProvisioning, node, routerNav, store, t, toast]);
+
   const settingsQuickActions = useMemo(
     () =>
       buildSettingsQuickActions({
@@ -482,16 +530,22 @@ export const useSettings = (): UseSettingsReturn => {
         settingsDisabled,
         isUpdatingAuthToken,
         isUpdatingDeviceList,
+        showConfigureWifi: showWifiProvisioning,
+        isPreparingWifiProvisioning,
         onUpdateAuthToken: handleUpdateAuthToken,
         onUpdateDeviceList: handleUpdateDeviceList,
+        onConfigureWifi: handleConfigureWifi,
       }),
     [
+      handleConfigureWifi,
       handleUpdateAuthToken,
       handleUpdateDeviceList,
+      isPreparingWifiProvisioning,
       isUpdatingAuthToken,
       isUpdatingDeviceList,
       settingsDisabled,
       showUpdateAuthToken,
+      showWifiProvisioning,
       showUpdateDeviceList,
       t,
     ],
@@ -501,7 +555,8 @@ export const useSettings = (): UseSettingsReturn => {
     node,
     device,
     displayName,
-    isConnected,
+    isReachable,
+    isWritable,
     isPrimary,
     settingsDisabled,
     deviceName,

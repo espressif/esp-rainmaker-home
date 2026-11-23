@@ -277,6 +277,7 @@ export const ESPRM_SATURATION_PARAM_TYPE = "esp.param.saturation";
 export const ESPRM_TEMPERATURE_PARAM_TYPE = "esp.param.temperature";
 export const ESPRM_ENERGY_PARAM_TYPE = "esp.param.energy";
 export const ESPRM_LIGHT_MODE_PARAM_TYPE = "esp.param.light-mode";
+export const ESPRM_TIMESTAMP_PARAM_TYPE = "esp.param.timestamp";
 
 /** CCT / color-temperature slider defaults (Kelvin). UI floors `min` at `CCT_KELVIN_MIN`. */
 export const CCT_KELVIN_MIN = 2700;
@@ -293,6 +294,7 @@ export const ESPRM_BASE_URL_PARAM_TYPE = "esp.param.base-url";
 export const ESPRM_CHANNEL_PARAM_TYPE = "esp.param.channel";
 export const ESPRM_LOCAL_CONTROL_TYPE_PARAM_TYPE = "esp.param.local_control_type";
 export const ESPRM_LOCAL_CONTROL_POP_PARAM_TYPE = "esp.param.local_control_pop";
+export const ESPRM_LOCAL_CONTROL_USERNAME_PARAM_TYPE = "esp.param.local_control_username";
 
 /* The Matter device vocabulary (mapping 1.1): standard param types derived
  * configs report for pure Matter nodes - the same types native RainMaker
@@ -467,6 +469,19 @@ export const MATTER_LOCAL_DISCOVERY_EVENT =
   "com.espressif.event.matterLocalDiscovery";
 export const MATTER_LOCAL_DISCOVERY_LOST_EVENT =
   "com.espressif.event.matterLocalDiscoveryLost";
+
+/** Post-provision BLE control transport key (CDF + SDK custom transport). */
+export const BLE_TRANSPORT_KEY = "ble";
+/** mDNS-style service type key on BLE discovery events (multi-browse filtering). */
+export const BLE_DISCOVERY_SERVICE_TYPE = "ble";
+/** Native module events for BLE control presence (separate from ESPProvModule). */
+export const BLE_DISCOVERY_UPDATE_EVENT = "BleDiscoveryUpdate";
+export const BLE_DISCOVERY_LOST_EVENT = "BleDiscoveryLost";
+/** Cloud node metadata key for post-provision BLE control (D1). */
+export const BLE_CONTROL_METADATA_KEY = "ble";
+/** BLE control Security 2 username when `BLE_CONTROL_DEFAULT_USERNAME` is unset or blank. */
+export const BLE_CONTROL_DEFAULT_USERNAME = "wifiprov";
+
 export const MATTER_CONTROLLER_FOUND_EVENT =
   "com.espressif.event.matterControllerFound";
 export const MATTER_CONTROLLER_LOST_EVENT =
@@ -742,6 +757,7 @@ export const MATTER_CONTROLLER_TRANSPORT_KEY = "matter_controller";
 // DEVICE REACHABILITY
 export const DEVICE_REACHABILITY_SOURCE_CLOUD = "cloud";
 export const DEVICE_REACHABILITY_SOURCE_LOCAL = "local";
+export const DEVICE_REACHABILITY_SOURCE_BLE = "ble";
 export const DEVICE_REACHABILITY_SOURCE_BRIDGE = "bridge";
 export const DEVICE_REACHABILITY_SOURCE_CONTROLLER = "controller";
 export const DEVICE_REACHABILITY_SOURCE_NONE = "none";

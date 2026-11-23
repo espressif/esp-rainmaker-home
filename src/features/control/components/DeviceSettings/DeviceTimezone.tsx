@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-
 import React, { useState, useEffect, useMemo } from "react";
 import {
   View,
@@ -22,6 +21,7 @@ import {
 } from "react-native";
 import { ChevronDown, Search } from "lucide-react-native";
 import { useTranslation } from "react-i18next";
+import { observer } from "mobx-react-lite";
 
 // Styles
 import { tokens } from "@shared/theme/tokens";
@@ -31,14 +31,19 @@ import { globalStyles } from "@shared/theme/globalStyleSheet";
 import { ESPCDFNode } from "@store";
 
 // Utils
-import { TIMEZONE_LIST, canonicalizeIana, getNodeTimezoneConfig } from "@shared/utils/timezone";
+import {
+  TIMEZONE_LIST,
+  canonicalizeIana,
+  getNodeTimezoneConfig,
+} from "@shared/utils/timezone";
+import { testProps } from "@shared/utils/testProps";
 
 // Hooks
 import { useToast } from "@shared/hooks/useToast";
+import { useDeviceConnected } from "@shared/hooks/useDeviceConnected";
 
 interface DeviceTimezoneProps {
   node: ESPCDFNode;
-  disabled?: boolean;
 }
 
 /**
@@ -46,8 +51,11 @@ interface DeviceTimezoneProps {
  *
  * Displays and manages the device timezone setting as a row in device info.
  * Shows a dropdown modal with searchable timezone list.
- * Only renders if the node has esp.service.time service with esp.param.tz parameter
- * that has both read and write permissions.
+ * Only renders if the node has esp.service.time service with esp.param.tz parameter.
+ * Only the primary user can edit it, and only when the param has write
+ * permission and the node is reachable; the write goes over BLE when that is
+ * the winning transport. Without write permission it shows a read-only value.
+ * Cloud `connectivityStatus` is not used — BLE-only nodes are never cloud-online.
  *
  * Features:
  * - Timezone selection via searchable dropdown modal
@@ -57,9 +65,10 @@ interface DeviceTimezoneProps {
  * - Cached and filtered timezone list
  * @param props - Component properties for timezone management
  */
-const DeviceTimezone: React.FC<DeviceTimezoneProps> = ({ node, disabled }) => {
+const DeviceTimezone: React.FC<DeviceTimezoneProps> = observer(({ node }) => {
   const { t } = useTranslation();
   const toast = useToast();
+  const isReachable = useDeviceConnected(node);
 
   // State
   const [isModalVisible, setIsModalVisible] = useState(false);
@@ -73,18 +82,21 @@ const DeviceTimezone: React.FC<DeviceTimezoneProps> = ({ node, disabled }) => {
     [node],
   );
 
+  const isPrimary = node.isPrimaryUser ?? false;
+
   // Memoize whether timezone is editable to avoid unnecessary recalculations
   const isEditable = useMemo(
-    () => hasWritePermission && !disabled,
-    [hasWritePermission, disabled],
+    () => isPrimary && !!hasWritePermission && isReachable && !isUpdating,
+    [isPrimary, hasWritePermission, isReachable, isUpdating],
   );
 
   // Initialize current timezone from param value (canonicalized)
+  const paramValue = timezoneParam?.value;
   useEffect(() => {
-    if (timezoneParam?.value) {
-      setCurrentTimezone(canonicalizeIana(timezoneParam.value as string));
+    if (typeof paramValue === "string" && paramValue.trim()) {
+      setCurrentTimezone(canonicalizeIana(paramValue));
     }
-  }, [timezoneParam?.value]);
+  }, [paramValue]);
 
   /**
    * Cache and filter timezone list based on search query
@@ -124,10 +136,10 @@ const DeviceTimezone: React.FC<DeviceTimezoneProps> = ({ node, disabled }) => {
    * @param timezone - Selected IANA timezone identifier
    */
   const handleTimezoneSelect = async (timezone: string) => {
-    if (!isEditable || !timeService || !timezoneParam) return;
+    if (!isEditable || !timezoneParam) return;
 
     // Optimization: Skip API call if the selected timezone is already the current one
-    if (timezone === (timezoneParam.value as string)) {
+    if (timezone === canonicalizeIana(String(timezoneParam.value ?? ""))) {
       handleModalClose();
       return;
     }
@@ -136,7 +148,10 @@ const DeviceTimezone: React.FC<DeviceTimezoneProps> = ({ node, disabled }) => {
     handleModalClose();
 
     try {
-      await node.setTimeZone(timezone);
+      // Write through the param, not node.setTimeZone: the param write uses the
+      // node's active transport (local, cloud, or BLE). node.setTimeZone always
+      // sends a cloud REST call, so it fails for a BLE-only node.
+      await timezoneParam.setValue(timezone);
       timezoneParam.value = timezone;
       setCurrentTimezone(timezone);
       toast.showSuccess(t("device.settings.timezoneUpdatedSuccess"));
@@ -178,7 +193,12 @@ const DeviceTimezone: React.FC<DeviceTimezoneProps> = ({ node, disabled }) => {
         <Text style={globalStyles.infoLabel}>
           {t("device.settings.timezoneTitle")}:
         </Text>
-        <Text style={styles.timezoneValue}>{currentTimezone}</Text>
+        <Text
+          style={styles.timezoneValue}
+          {...testProps("text_timezone_settings")}
+        >
+          {currentTimezone}
+        </Text>
       </View>
     );
   }
@@ -193,18 +213,30 @@ const DeviceTimezone: React.FC<DeviceTimezoneProps> = ({ node, disabled }) => {
         <TouchableOpacity
           style={[
             styles.timezoneValueContainer,
-            (!isEditable || isUpdating) && styles.disabled,
+            !isEditable && styles.disabled,
           ]}
-          onPress={() => isEditable && !isUpdating && setIsModalVisible(true)}
-          disabled={!isEditable || isUpdating}
+          onPress={() => isEditable && setIsModalVisible(true)}
+          disabled={!isEditable}
+          {...testProps("button_timezone_settings")}
         >
-          <Text style={styles.timezoneValue}>
+          <Text
+            style={styles.timezoneValue}
+            numberOfLines={1}
+            {...testProps("text_timezone_settings")}
+          >
             {currentTimezone || t("device.settings.selectTimezone")}
           </Text>
           {isUpdating ? (
             <ActivityIndicator size="small" color={tokens.colors.primary} />
           ) : (
-            <ChevronDown size={16} color={tokens.colors.text_secondary} />
+            <ChevronDown
+              size={16}
+              color={
+                isEditable
+                  ? tokens.colors.black
+                  : tokens.colors.text_secondary
+              }
+            />
           )}
         </TouchableOpacity>
       </View>
@@ -270,18 +302,23 @@ const DeviceTimezone: React.FC<DeviceTimezoneProps> = ({ node, disabled }) => {
       </Modal>
     </>
   );
-};
+});
 
 const styles = StyleSheet.create({
   timezoneValueContainer: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "flex-end",
     gap: tokens.spacing._5,
+    minWidth: 0,
   },
   timezoneValue: {
+    flexShrink: 1,
     fontSize: tokens.fontSize.sm,
     color: tokens.colors.black,
     fontFamily: tokens.fonts.medium,
+    textAlign: "right",
   },
   disabled: {
     opacity: 0.5,

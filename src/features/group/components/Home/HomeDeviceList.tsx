@@ -24,6 +24,8 @@ export interface HomeDeviceListProps {
   listHeader?: React.ReactNode;
   /** Shown when `roomDevices` is empty (e.g. add-first-device CTA). */
   listEmpty?: React.ReactElement | null;
+  /** Changes when BLE discovery finds or loses a node, so cards re-render. */
+  extraData?: unknown;
 }
 
 /**
@@ -39,11 +41,13 @@ export const HomeDeviceList: React.FC<HomeDeviceListProps> = ({
   onRefresh,
   listHeader,
   listEmpty,
+  extraData,
 }) => (
   <View {...testProps("view_devices_list_home")} style={globalStyles.flex1}>
     <FlatList
       {...testProps("list_devices_home")}
       data={roomDevices}
+      extraData={extraData}
       keyExtractor={(item) => {
         const nodeRef = item.node.deref();
         return nodeRef ? nodeRef.id + item.name : item.name;

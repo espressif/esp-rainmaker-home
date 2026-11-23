@@ -26,7 +26,12 @@ import { useScene } from "@context/scenes.context";
 import { ShieldAlert } from "lucide-react-native";
 
 // Components
-import { ScreenWrapper, Header, UnsavedChangesDialog } from "@shared/components";
+import {
+  ScreenWrapper,
+  Header,
+  UnsavedChangesDialog,
+  ConfirmationDialog,
+} from "@shared/components";
 import {
   SceneNameInput,
   SceneActionsList,
@@ -36,11 +41,14 @@ import {
 
 import { generateRandomId, stableStringify } from "@shared/utils/common";
 import { testProps } from "@shared/utils/testProps";
+import { isNodeReachable } from "@shared/utils/device";
+import { getDeviceDisplayName } from "@shared/utils/deviceDisplayName";
 import {
   create,
   update,
   deleteScene,
   SceneData,
+  NodeResultSummary,
   shouldDisableActionButton,
   getConnectionWarning,
 } from "@features/scene/utils/sceneHelper";
@@ -75,6 +83,7 @@ const CreateScene = () => {
     save: false,
     delete: false,
   });
+  const [outOfRangeNames, setOutOfRangeNames] = useState<string[]>([]);
 
   const { sceneName } = useLocalSearchParams();
 
@@ -148,47 +157,110 @@ const CreateScene = () => {
     );
   }, [state.nodes, store.nodeStore.nodesByIDMap, t]);
 
-  const handleCreateSuccess = () => {
-    toast.showSuccess(t("scene.createScene.sceneCreatedSuccessfully"));
+  /**
+   * Shows the partial "saved on / couldn't reach" toast.
+   * @param summary - Per-node outcome of the write
+   */
+  const showSavedOnCouldNotReach = (summary: NodeResultSummary) => {
+    toast.showWarning(
+      t("device.status.savedOnCouldNotReach", {
+        succeeded: summary.succeededNames.join(", "),
+        failed: summary.failedNames.join(", "),
+      }),
+    );
+  };
+
+  /**
+   * True when the helper passed a per-node summary instead of an error.
+   * @param error - Value passed to an error callback
+   */
+  const isNodeResultSummary = (error: any): error is NodeResultSummary =>
+    Array.isArray(error?.failedNames);
+
+  /**
+   * Shows the "couldn't reach" toast when no node confirmed.
+   * @param summary - Per-node outcome of the write
+   */
+  const showCouldNotReach = (summary: NodeResultSummary) => {
+    toast.showError(
+      t("device.status.couldNotReach", {
+        failed: summary.failedNames.join(", "),
+      }),
+    );
+  };
+
+  const handleCreateSuccess = (_scene: unknown, summary: NodeResultSummary) => {
+    if (summary.failedIds.length > 0) {
+      showSavedOnCouldNotReach(summary);
+    } else {
+      toast.showSuccess(t("scene.createScene.sceneCreatedSuccessfully"));
+    }
     exitToScenes();
     setLoading((prev) => ({ ...prev, save: false }));
   };
 
   const handleCreateError = (error: any) => {
     console.error("Error creating scene:", error);
-    toast.showError(t("scene.errors.sceneCreationFailed"));
+    if (isNodeResultSummary(error)) {
+      showCouldNotReach(error);
+    } else {
+      toast.showError(t("scene.errors.sceneCreationFailed"));
+    }
     setLoading((prev) => ({ ...prev, save: false }));
   };
 
-  const handleUpdateSuccess = () => {
-    toast.showSuccess(t("scene.createScene.sceneUpdatedSuccessfully"));
+  const handleUpdateSuccess = (summary: NodeResultSummary) => {
+    if (summary.failedIds.length > 0) {
+      showSavedOnCouldNotReach(summary);
+    } else {
+      toast.showSuccess(t("scene.createScene.sceneUpdatedSuccessfully"));
+    }
     exitToScenes();
     setLoading((prev) => ({ ...prev, save: false }));
   };
 
   const handleUpdateError = (error: any) => {
     console.error("Error updating scene:", error);
-    toast.showError(t("scene.errors.sceneUpdateFailed"));
+    if (isNodeResultSummary(error)) {
+      showCouldNotReach(error);
+    } else {
+      toast.showError(t("scene.errors.sceneUpdateFailed"));
+    }
     setLoading((prev) => ({ ...prev, save: false }));
   };
 
-  const handleDeleteSuccess = () => {
-    toast.showSuccess(t("scene.createScene.sceneDeletedSuccessfully"));
+  const handleDeleteSuccess = (summary: NodeResultSummary) => {
+    if (summary.failedIds.length === 0) {
+      toast.showSuccess(t("scene.createScene.sceneDeletedSuccessfully"));
+    } else {
+      toast.showWarning(
+        summary.failedIds.length === 1
+          ? t("device.status.deletedButOutOfRange", {
+              failed: summary.failedNames.join(", "),
+            })
+          : t("device.status.deletedButOutOfRangeMany", {
+              failed: summary.failedNames.join(", "),
+            }),
+      );
+    }
     exitToScenes();
     setLoading((prev) => ({ ...prev, delete: false }));
   };
 
   const handleDeleteError = (error: any) => {
     console.error("Error deleting scene:", error);
-    toast.showError(t("scene.errors.sceneDeletionFailed"));
+    if (isNodeResultSummary(error)) {
+      showCouldNotReach(error);
+    } else {
+      toast.showError(t("scene.errors.sceneDeletionFailed"));
+    }
     setLoading((prev) => ({ ...prev, delete: false }));
   };
 
   /**
-   * Handles scene creation or update
-   * Uses helper functions for scene operations
+   * Saves the scene (create or update)
    */
-  const handleSave = async () => {
+  const saveScene = async () => {
     setLoading((prev) => ({ ...prev, save: true }));
 
     // Prepare scene data
@@ -225,6 +297,46 @@ const CreateScene = () => {
         handleCreateError,
       );
     }
+  };
+
+  /**
+   * Handles scene creation or update
+   * Uses helper functions for scene operations
+   */
+  const handleSave = async () => {
+    if (state.isEditing) {
+      // Ask first when an edit targets nodes that are unreachable
+      const sceneEntity = sceneStore.scenesByID[state.sceneId];
+      const outOfRangeIds = Object.keys({
+        ...sceneEntity?.actions,
+        ...state.actions,
+      }).filter((id) => !isNodeReachable(id));
+      if (outOfRangeIds.length > 0) {
+        setOutOfRangeNames(
+          outOfRangeIds.map((id) => {
+            const live = store.nodeStore.nodesByIDMap[id];
+            return live ? getDeviceDisplayName(live.devices?.[0], live) || id : id;
+          }),
+        );
+        return;
+      }
+    }
+    await saveScene();
+  };
+
+  /**
+   * Confirms the out-of-range dialog and saves.
+   */
+  const confirmOutOfRange = () => {
+    setOutOfRangeNames([]);
+    saveScene();
+  };
+
+  /**
+   * Closes the out-of-range dialog without saving.
+   */
+  const cancelOutOfRange = () => {
+    setOutOfRangeNames([]);
   };
 
   /**
@@ -327,6 +439,17 @@ const CreateScene = () => {
         onDiscard={confirmDiscard}
         onKeepEditing={cancelDiscard}
         qaId="create_scene_unsaved_changes"
+      />
+      <ConfirmationDialog
+        open={outOfRangeNames.length > 0}
+        description={t("device.status.outOfRangeSaveAnyway", {
+          devices: outOfRangeNames.join(", "),
+        })}
+        confirmText={t("layout.shared.save")}
+        cancelText={t("layout.shared.cancel")}
+        onConfirm={confirmOutOfRange}
+        onCancel={cancelOutOfRange}
+        qaId="create_scene_out_of_range"
       />
     </>
   );

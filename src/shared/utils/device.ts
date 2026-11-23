@@ -7,6 +7,8 @@
 import {
   CONTROL_SCREEN_ROUTE,
   DEVICE_SETTINGS_SCREEN_ROUTE,
+  BLE_TRANSPORT_KEY,
+  DEVICE_REACHABILITY_SOURCE_BLE,
   DEVICE_REACHABILITY_SOURCE_BRIDGE,
   DEVICE_REACHABILITY_SOURCE_CLOUD,
   DEVICE_REACHABILITY_SOURCE_CONTROLLER,
@@ -14,6 +16,8 @@ import {
   DEVICE_REACHABILITY_SOURCE_NONE,
   MATTER_CONTROLLER_TRANSPORT_KEY,
   MATTER_LOCAL_TRANSPORT_KEY,
+  SUCESS,
+  WRITE_PERMISSION,
 } from "./constants";
 import {
   isOperationalMatterLocalTransport,
@@ -25,9 +29,13 @@ import {
   parseBleManufacturerAdvertisement,
 } from "./bleAdvertisement";
 import { resolveDeviceIcon } from "@shared/runtimeStyle/assets";
+import { isBleOnlyNode } from "@shared/utils/bleControl";
 import { mqttTransportUiState } from "@shared/state/mqttTransportUiState";
+import { networkConnectivityState } from "@shared/state/networkConnectivityUiState";
 import { DEVICE_TYPE_LIST } from "@/config/devices.config";
 import { getFeatures, type FeatureKey } from "@config/features.config";
+import type { TFunction } from "i18next";
+import { getDeviceDisplayName } from "./deviceDisplayName";
 import {
   ESPCDF,
   ESPCDFDevice,
@@ -45,6 +53,7 @@ type NodeRegisteredTransports = Partial<
 export type DeviceReachabilitySource =
   | typeof DEVICE_REACHABILITY_SOURCE_CLOUD
   | typeof DEVICE_REACHABILITY_SOURCE_LOCAL
+  | typeof DEVICE_REACHABILITY_SOURCE_BLE
   | typeof DEVICE_REACHABILITY_SOURCE_BRIDGE
   | typeof DEVICE_REACHABILITY_SOURCE_CONTROLLER
   | typeof DEVICE_REACHABILITY_SOURCE_NONE;
@@ -56,6 +65,15 @@ export type DeviceReachability = {
 };
 
 export type { BleAdvertisedDeviceKind, ParsedBleManufacturerAdvertisement } from "./bleAdvertisement";
+
+/**
+ * Whether a CDF param advertises write permission in its `properties`.
+ * @param param - Service or device param from node config
+ * @returns True when the param exists and includes the write property
+ */
+export const isParamWritable = (
+  param: { properties?: readonly string[] } | undefined,
+): boolean => Boolean(param?.properties?.includes(WRITE_PERMISSION));
 
 /**
  * Device images
@@ -468,18 +486,22 @@ function resolveNodeTransportsForReachability(
 }
 
 /**
- * Resolves direct LAN or bridge-parent LAN reachability for a node.
+ * Resolves WLAN or bridge-parent LAN reachability for a node.
  * Bridged children use `bridge` when online in cloud shadow and parent has operational `matter_local`.
+ * BLE is not a LAN path here; {@link getDeviceReachability} ranks it after remote.
  * @param cdfNode - Node to evaluate for LAN reachability.
  * @param transportSource - Resolved transports for the node.
  * @param parentTransportSource - Optional parent transports for bridged children.
- * @returns `local`, `bridge`, or null when no LAN path is active.
+ * @returns `local`, `bridge`, or null when no WLAN path is active.
  */
 function resolveLanReachabilitySource(
   cdfNode: ESPCDFNode,
   transportSource?: NodeRegisteredTransports | null,
   parentTransportSource?: NodeRegisteredTransports | null,
-): typeof DEVICE_REACHABILITY_SOURCE_LOCAL | typeof DEVICE_REACHABILITY_SOURCE_BRIDGE | null {
+):
+  | typeof DEVICE_REACHABILITY_SOURCE_LOCAL
+  | typeof DEVICE_REACHABILITY_SOURCE_BRIDGE
+  | null {
   const RMLocalTransport = ESPCDFNodeTransport.LOCAL;
   const MatterLocalTransport = MATTER_LOCAL_TRANSPORT_KEY;
   const parentNodeId = parseBridgedChildParentNodeId(cdfNode.id);
@@ -506,8 +528,10 @@ function resolveLanReachabilitySource(
     return null;
   }
 
+  if (transportSource?.[RMLocalTransport]) {
+    return DEVICE_REACHABILITY_SOURCE_LOCAL;
+  }
   if (
-    transportSource?.[RMLocalTransport] ||
     isOperationalMatterLocalTransport(
       transportSource?.[MatterLocalTransport],
     )
@@ -518,68 +542,87 @@ function resolveLanReachabilitySource(
 }
 
 /**
- * Whether the device is reachable for control UI and which path is active.
- * Prefer `registeredTransports` from `subscriptionStore` so MobX tracks discovery add/remove.
- * LAN (`local` / `bridge`) is checked first and wins over cloud; the app-MQTT-down
- * gate below only applies to the cloud path.
+ * Cloud path: the node is cloud-connected, the app MQTT session is up and the
+ * phone has internet.
+ * @param cdfNode - Node to evaluate.
+ * @returns `cloud`, or null when the cloud path is down.
+ */
+function resolveCloudReachabilitySource(
+  cdfNode: ESPCDFNode,
+): typeof DEVICE_REACHABILITY_SOURCE_CLOUD | null {
+  const viaCloud =
+    (cdfNode.connectivityStatus?.isConnected || false) &&
+    mqttTransportUiState.connected &&
+    networkConnectivityState.isConnectedToNetwork;
+  return viaCloud ? DEVICE_REACHABILITY_SOURCE_CLOUD : null;
+}
+
+/**
+ * BLE path: BLE control is on and discovery has registered the transport.
+ * @param transportSource - Resolved transports for the node.
+ * @returns `ble`, or null when BLE is not registered for this node.
+ */
+function resolveBleReachabilitySource(
+  transportSource?: NodeRegisteredTransports | null,
+): typeof DEVICE_REACHABILITY_SOURCE_BLE | null {
+  return getFeatures().bleControl && transportSource?.[BLE_TRANSPORT_KEY]
+    ? DEVICE_REACHABILITY_SOURCE_BLE
+    : null;
+}
+
+/**
+ * Matter controller path.
+ * @param transportSource - Resolved transports for the node.
+ * @returns `controller`, or null when no controller transport is registered.
+ */
+function resolveControllerReachabilitySource(
+  transportSource?: NodeRegisteredTransports | null,
+): typeof DEVICE_REACHABILITY_SOURCE_CONTROLLER | null {
+  return transportSource?.[MATTER_CONTROLLER_TRANSPORT_KEY]
+    ? DEVICE_REACHABILITY_SOURCE_CONTROLLER
+    : null;
+}
+
+/**
+ * Turns the matched path into the UI result.
+ * @param source - First reachable path, or null when no path is up.
+ * @returns Reachability flag and source.
+ */
+function toReachability(
+  source: DeviceReachabilitySource | null,
+): DeviceReachability {
+  if (!source) {
+    return { reachable: false, source: DEVICE_REACHABILITY_SOURCE_NONE };
+  }
+  return { reachable: true, source };
+}
+
+/**
+ * First usable control path for this node, in product priority order:
+ * WLAN (`local` / `bridge`), then cloud, then BLE, then controller. LAN needs
+ * no app MQTT session, so it is checked first.
+ * Prefer `registeredTransports` from `subscriptionStore` so MobX tracks
+ * discovery add/remove.
  * @param cdfNode - Node used for cloud `connectivityStatus` (live nodeStore entry when available).
  * @param registeredTransports - Optional subscription-store transports for this node id.
  * @param parentRegisteredTransports - Optional parent transports for bridged Matter children.
- * @returns Reachability flag and source (`local`, `bridge`, `cloud`, `controller`, or `none`).
+ * @returns Reachability flag and source (`local`, `ble`, `bridge`, `cloud`, `controller`, or `none`).
  */
 const getDeviceReachability = (
   cdfNode: ESPCDFNode,
   registeredTransports?: NodeRegisteredTransports | null,
   parentRegisteredTransports?: NodeRegisteredTransports | null,
 ): DeviceReachability => {
-  const transportSource = resolveNodeTransportsForReachability(
+  const transports = resolveNodeTransportsForReachability(
     cdfNode,
     registeredTransports,
   );
-  const lanSource = resolveLanReachabilitySource(
-    cdfNode,
-    transportSource,
-    parentRegisteredTransports,
-  );
-
-  // LAN control does not need the app MQTT session, so check it first.
-  if (lanSource) {
-    return {
-      reachable: true,
-      source: lanSource,
-    };
-  }
-
-  // Cloud path only: while the app MQTT session is down, a cloud-online node
-  // cannot actually be controlled, so report it unreachable.
-  if (
-    !mqttTransportUiState.connected &&
-    (cdfNode.connectivityStatus?.isConnected ?? false)
-  ) {
-    return {
-      reachable: false,
-      source: DEVICE_REACHABILITY_SOURCE_NONE,
-    };
-  }
-  const viaCloud = cdfNode.connectivityStatus?.isConnected || false;
-  if (viaCloud) {
-    return {
-      reachable: true,
-      source: DEVICE_REACHABILITY_SOURCE_CLOUD,
-    };
-  }
-
-  const viaController = transportSource?.[MATTER_CONTROLLER_TRANSPORT_KEY];
-  if (viaController) {
-    return {
-      reachable: true,
-      source: DEVICE_REACHABILITY_SOURCE_CONTROLLER,
-    };
-  }
-  return {
-    reachable: false,
-    source: DEVICE_REACHABILITY_SOURCE_NONE,
-  };
+  const source =
+    resolveLanReachabilitySource(cdfNode, transports, parentRegisteredTransports) ??
+    resolveCloudReachabilitySource(cdfNode) ??
+    resolveBleReachabilitySource(transports) ??
+    resolveControllerReachabilitySource(transports);
+  return toReachability(source);
 };
 
 /**
@@ -602,29 +645,205 @@ const isDeviceConnected = (
 };
 
 /**
- * Whether any control path to a node is currently up.
- *
- * Cloud connectivity alone is not enough to answer this: a node that never joins
- * the cloud reports `isConnected: false` forever, yet is fully controllable over
- * the LAN. Callers get one boolean and do not need to know which path served it.
- *
- * Deliberately distinct from {@link isDeviceConnected}, which additionally forces
- * unreachable while the app MQTT session is down — that is the right rule for the
- * control UI, but it would disable settings on a node that needs no MQTT at all.
- * @param node - CDF node being inspected
- * @param registeredTransports - Subscription-store transports for that node id
- * @returns True when the node can be reached over cloud or LAN
+ * Reachability using the node and the discovery map.
+ * Same ranking as {@link getDeviceReachability}: WLAN → remote → BLE.
+ * Bridged Matter children still resolve because {@link getDeviceReachability}
+ * reads the parent transports from the store.
+ * @param cdfNode - Node to evaluate: the live store node, or a freshly fetched one.
+ * @returns Reachability for the node.
  */
-const hasActiveControlPath = (
-  node: ESPCDFNode | undefined,
-  registeredTransports: NodeRegisteredTransports | null | undefined,
-): boolean => {
-  if (node?.connectivityStatus?.isConnected) {
-    return true;
-  }
-  return isOperationalMatterLocalTransport(
-    registeredTransports?.[MATTER_LOCAL_TRANSPORT_KEY],
+const getNodeReachability = (cdfNode: ESPCDFNode): DeviceReachability =>
+  getDeviceReachability(
+    cdfNode,
+    ESPCDF.instance?.subscriptionStore?.registeredTransports?.[cdfNode.id],
   );
+
+/**
+ * True when a BLE-only node is in the store but BLE is not reachable now.
+ * @param nodeId - Node id to resolve in the live node store.
+ * @returns True only for a known BLE-only node that is out of range.
+ */
+const isNodeOutOfBleRange = (nodeId: string): boolean => {
+  const node = ESPCDF.instance?.nodeStore?.nodesByIDMap?.[nodeId];
+  if (!node) {
+    return false;
+  }
+  return (
+    isBleOnlyNode(node) &&
+    !getNodeReachability(node).reachable
+  );
+};
+
+/**
+ * True when a known node has any control path up now ({@link getNodeReachability}).
+ * @param nodeId - Node id to resolve in the live node store.
+ * @returns False when the node is missing from the store or not reachable.
+ */
+const isNodeReachable = (nodeId: string): boolean => {
+  const node = ESPCDF.instance?.nodeStore?.nodesByIDMap?.[nodeId];
+  if (!node) {
+    return false;
+  }
+  return getNodeReachability(node).reachable;
+};
+
+/**
+ * One row of a multi-node write response: the cloud `setMultipleNodesParams`
+ * reply, or the rows the BLE path builds the same way. `status` is `success`
+ * when that node accepted the write.
+ */
+export interface NodeResultRow {
+  node_id?: string;
+  status?: string;
+}
+
+/** Multi-node write response: the rows, `{ data: rows }`, or a plain `{ status }`. */
+export type NodeResultsResponse =
+  | NodeResultRow[]
+  | { data?: NodeResultRow[]; status?: string }
+  | null
+  | undefined;
+
+/**
+ * Name of a node for result messages. Results are per node, so a node with
+ * several devices is named by the node, not by one of its devices.
+ * @param nodeId - Node id.
+ * @returns The device name for a one-device node, else the node name; the id as fallback.
+ */
+const getNodeResultName = (nodeId: string): string => {
+  const node = ESPCDF.instance?.nodeStore?.nodesByIDMap?.[nodeId];
+  if (!node) {
+    return nodeId;
+  }
+  const name =
+    (node.devices?.length ?? 0) > 1
+      ? node.nodeConfig?.info?.name
+      : getDeviceDisplayName(node.devices?.[0], node);
+  return name || nodeId;
+};
+
+/**
+ * Splits target nodes into confirmed and failed: a node is confirmed when its
+ * row reports `success`; a node with no row or another status failed. A plain
+ * `{ status: "success" }` with no rows confirms every node.
+ * @param resp - Multi-node write response.
+ * @param nodeIds - Target node ids.
+ * @returns Succeeded and failed ids with display names (fallback: id).
+ */
+const summarizeNodeResults = (
+  resp: NodeResultsResponse,
+  nodeIds: string[],
+): {
+  succeededIds: string[];
+  failedIds: string[];
+  succeededNames: string[];
+  failedNames: string[];
+} => {
+  const rows = Array.isArray(resp) ? resp : (resp?.data ?? []);
+  const plainSuccess =
+    !Array.isArray(resp) && !resp?.data && resp?.status === SUCESS;
+  const succeededIds: string[] = [];
+  const failedIds: string[] = [];
+  for (const id of Array.from(new Set(nodeIds ?? []))) {
+    const confirmed =
+      plainSuccess ||
+      rows.some((row) => row?.node_id === id && row?.status === SUCESS);
+    (confirmed ? succeededIds : failedIds).push(id);
+  }
+  return {
+    succeededIds,
+    failedIds,
+    succeededNames: succeededIds.map(getNodeResultName),
+    failedNames: failedIds.map(getNodeResultName),
+  };
+};
+
+/**
+ * Status label for a scene or schedule card.
+ * Shows "out of sync" when other nodes hold a different copy of the entry.
+ * Otherwise shows "last known" when any of the card's nodes is out of BLE range.
+ * @param nodeIds - Entity node ids.
+ * @param t - Translation function.
+ * @param outOfSyncMeta - Entity out-of-sync mark (node ids of the other copies).
+ * @returns Label text, or undefined when no label applies.
+ */
+const getEntryStatusLabel = (
+  nodeIds: string[] | undefined,
+  t: TFunction,
+  outOfSyncMeta?: Record<string, any>,
+): string | undefined => {
+  if (Object.keys(outOfSyncMeta ?? {}).length > 0) {
+    return t("device.status.outOfSync");
+  }
+  const ids = nodeIds ?? [];
+  if (ids.some((id) => isNodeOutOfBleRange(id))) {
+    return t("device.status.lastKnownOutOfRange");
+  }
+  return undefined;
+};
+
+/** Whether `transports` has an entry for `key` (subscription / discovery map). */
+const hasRegisteredTransportKey = (
+  transports: NodeRegisteredTransports | undefined | null,
+  key: string,
+): boolean => Boolean(transports?.[key]);
+
+/**
+ * True when the given transport is registered for this node (independent of
+ * SDK priority). Cloud uses node connectivity (no transport map entry). For
+ * the path writes use today, compare {@link getNodeReachability}(cdfNode).source.
+ * @param cdfNode - Node to evaluate.
+ * @param source - Transport to check (`local`, `cloud`, `ble`, etc.).
+ * @returns True when that transport key is present (or cloud-connected).
+ */
+const isNodeReachableVia = (
+  cdfNode: ESPCDFNode,
+  source: DeviceReachabilitySource,
+): boolean => {
+  if (source === DEVICE_REACHABILITY_SOURCE_NONE) {
+    return false;
+  }
+
+  const transports = resolveNodeTransportsForReachability(
+    cdfNode,
+    ESPCDF.instance?.subscriptionStore?.registeredTransports?.[cdfNode.id],
+  );
+
+  switch (source) {
+    case DEVICE_REACHABILITY_SOURCE_LOCAL:
+      return (
+        hasRegisteredTransportKey(transports, ESPCDFNodeTransport.LOCAL) ||
+        hasRegisteredTransportKey(transports, MATTER_LOCAL_TRANSPORT_KEY)
+      );
+    case DEVICE_REACHABILITY_SOURCE_BRIDGE: {
+      const parentNodeId = parseBridgedChildParentNodeId(cdfNode.id);
+      if (!parentNodeId) {
+        return false;
+      }
+      const parentTransports =
+        ESPCDF.instance?.subscriptionStore?.registeredTransports?.[
+          parentNodeId
+        ];
+      return hasRegisteredTransportKey(
+        parentTransports,
+        MATTER_LOCAL_TRANSPORT_KEY,
+      );
+    }
+    case DEVICE_REACHABILITY_SOURCE_CLOUD:
+      return Boolean(cdfNode.connectivityStatus?.isConnected);
+    case DEVICE_REACHABILITY_SOURCE_BLE:
+      return (
+        getFeatures().bleControl &&
+        hasRegisteredTransportKey(transports, BLE_TRANSPORT_KEY)
+      );
+    case DEVICE_REACHABILITY_SOURCE_CONTROLLER:
+      return hasRegisteredTransportKey(
+        transports,
+        MATTER_CONTROLLER_TRANSPORT_KEY,
+      );
+    default:
+      return false;
+  }
 };
 
 // Export constants and utility functions
@@ -649,5 +868,10 @@ export {
   parseBleManufacturerAdvertisement,
   getDeviceReachability,
   isDeviceConnected,
-  hasActiveControlPath,
+  getNodeReachability,
+  isNodeOutOfBleRange,
+  isNodeReachable,
+  summarizeNodeResults,
+  getEntryStatusLabel,
+  isNodeReachableVia,
 };

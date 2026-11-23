@@ -5,7 +5,9 @@
  */
 
 import { ESPCDF, AdaptorRegistry, initCDF, disposeCDF, ESPSDKAdaptor } from "@store";
+import type { ESPCDFSnapshotOptions } from "@store";
 import { snapshotConfigFor } from "@config/snapshot.config";
+import { restoreBleNodeFromSnapshot } from "@sdk-adaptors/ESPRMBase/utils/restoreSnapshotNode";
 import asyncStorageAdapter from "@native-adaptors/implementations/ESPAsyncStorage";
 import { ESPRMBaseSDKAdaptor, ESPRMBaseAdaptorIdentifier } from '@sdk-adaptors/ESPRMBase';
 import { ESPRMNeoBaseSDKAdaptor, ESPRMNeoBaseAdaptorIdentifier } from '@sdk-adaptors/ESPRMNeoBase';
@@ -23,10 +25,25 @@ import {
   getMatterSDKConfig,
   getNeoMatterSDKConfig,
 } from "@config/sdk.config";
+import { startNetworkConnectivityMonitor } from "@shared/state/networkConnectivityUiState";
+
 /**
  * Available adaptor identifiers.
  * Add new SDK adaptor identifiers here as new integrations are added.
  */
+/**
+ * `restoreNode` for the CDF snapshot, per SDK: builds a live node for a saved
+ * one so it can be controlled before the first live sync. An SDK without an
+ * entry restores every node the default way (controls wait for the sync).
+ */
+const SNAPSHOT_RESTORE_NODE_BY_SDK: Record<
+    string,
+    ESPCDFSnapshotOptions["restoreNode"]
+> = {
+    [ESPRMBaseAdaptorIdentifier]: restoreBleNodeFromSnapshot,
+    [ESPRMMatterBaseAdaptorIdentifier]: restoreBleNodeFromSnapshot,
+};
+
 export const ADAPTOR_IDENTIFIERS = {
     ESPRM_BASE: ESPRMBaseAdaptorIdentifier,
     ESPRM_MATTER: ESPRMMatterBaseAdaptorIdentifier,
@@ -144,7 +161,11 @@ class CDFBootstrap {
 
             this.cdfInstance = await initCDF({
                 sdkAdaptorRegistry: this.sdkRegistry,
-                snapshot: snapshotConfigFor(asyncStorageAdapter),
+                // The active adaptor may restore some saved nodes live, so
+                // they can be controlled with no internet.
+                snapshot: snapshotConfigFor(asyncStorageAdapter, {
+                    restoreNode: SNAPSHOT_RESTORE_NODE_BY_SDK[resolvedSdk],
+                }),
             });
             this._isInitialized = true;
 
@@ -208,8 +229,10 @@ export const cdfBootstrap = CDFBootstrap.getInstance();
  * Execution order:
  *   1. Load persisted runtime config from storage.
  *   2. Boot the CDF runtime and register all SDK adaptors (including Matter).
+ *   3. Start phone internet path monitoring (`expo-network`).
  */
 export async function initializeApp(): Promise<void> {
     await runtimeConfigManager.loadFromStorage();
     await cdfBootstrap.initialize();
+    await startNetworkConnectivityMonitor();
 }

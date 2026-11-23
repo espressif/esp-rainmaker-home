@@ -101,3 +101,10 @@
 # shipped in expo-modules-core 58.0.15 (expo/expo#51206) and is not in SDK 55.
 -keep @interface expo.modules.kotlin.records.Field { *; }
 -keep interface expo.modules.kotlin.records.Record
+
+# Strip debug and verbose logs from release builds. The ESP provisioning
+# library (lib-2.4.4) logs the PoP at debug level in ESPDevice.initSession.
+-assumenosideeffects class android.util.Log {
+    public static int d(...);
+    public static int v(...);
+}
