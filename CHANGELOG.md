@@ -5,6 +5,20 @@ All notable changes to the ESP RainMaker Home app will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.7.0]
+
+### Added
+
+- **[Classic] BLE control**
+  - Discover and control devices over BLE through native Android and iOS modules, including devices with no Wi-Fi backhaul
+  - BLE-only provisioning: offer to skip Wi-Fi and keep the node metadata locally
+  - Show BLE nodes on Home; scenes, schedules, time sync and timezone also work over BLE
+- **Device information** — Show the local control POP, with a show/hide toggle
+
+### Fixed
+
+- **Android external links** — Keep expo-modules-core's `@Field` annotation and `Record` interface under R8 so privacy policy, terms, website and sign-in links open again in release builds of both flavors; `openUrl` now falls back to the system browser
+
 ## [6.6.1]
 
 ### Enhanced
@@ -18,7 +32,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Home screen, OAuth, and provisioning** — Recover home-screen state from stale snapshots; tighten OAuth resume and provisioning retries
 - **[RMNeo] Camera live view** — Fetch viewer credentials per node so camera live view loads
 - **CI** — Recover GitHub Android release APK builds after disk and heap limits
-- **Android external links** — Keep expo-modules-core's `@Field` annotation and `Record` interface under R8 so privacy policy, terms, website and sign-in links open again in release builds of both flavors; `openUrl` now falls back to the system browser
 
 ## [6.6.0]
 
