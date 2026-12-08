@@ -5,6 +5,7 @@
  */
 
 import Constants from "expo-constants";
+import { Platform } from "react-native";
 import asyncStorageAdapter from "@native-adaptors/implementations/ESPAsyncStorage";
 import {
   runtimeConfigManager,
@@ -15,6 +16,8 @@ import { provisionAdapter } from "@native-adaptors/implementations/ESPProvAdapte
 import { EspLocalDiscoveryAdapter } from "@native-adaptors/implementations/ESPDiscoveryAdapter";
 import { matterLocalDiscoveryAdapter } from "@native-adaptors/implementations/MatterDiscoverAdapter";
 import ESPLocalControlAdapter from "@native-adaptors/implementations/ESPLocalControlAdapter";
+import ESPBleControlAdapter from "@native-adaptors/implementations/ESPBleControlAdapter";
+import ESPBleDiscoveryAdapter from "@native-adaptors/implementations/ESPBleDiscoveryAdapter";
 import { ESPNotificationAdapter } from "@native-adaptors/implementations/ESPNotificationAdapter";
 import { espOauthAdapter } from "@native-adaptors/implementations/ESPOauthAdapter";
 import { nativeLoginAdapter } from "@native-adaptors/implementations/ESPNativeLoginAdapter";
@@ -73,6 +76,29 @@ const {
   features = {} as Record<string, any>,
 } = extra;
 
+/**
+ * Whether BLE control is on for the active SDK. Mirrors the getFeatures()
+ * cascade without importing it (features.config already imports this module):
+ * SDK capability, then platform, then region, then the binary .env switch.
+ * Read here so that with the flag off no BLE adapter is registered at all.
+ */
+function isBleControlEnabled(): boolean {
+  if (SDK_FEATURE_MAP[getResolvedActiveSdk()]?.bleControl === false) return false;
+  if (Platform.OS === "web") return false;
+  if (getRegionConfig().features.enableBleControl === false) return false;
+  return features.enableBleControl !== false;
+}
+
+/** The BLE adapters, or nothing when BLE control is off. */
+function bleAdapters() {
+  return isBleControlEnabled()
+    ? {
+      bleDiscoveryAdapter: ESPBleDiscoveryAdapter,
+      bleControlAdapter: ESPBleControlAdapter,
+    }
+    : {};
+}
+
 // ─── RM SDK Config ────────────────────────────────────────────────────────────
 
 export function getRMSDKConfig(): ESPRMBaseConfig {
@@ -100,6 +126,7 @@ export function getRMSDKConfig(): ESPRMBaseConfig {
     customStorageAdapter: asyncStorageAdapter,
     localDiscoveryAdapter: EspLocalDiscoveryAdapter,
     localControlAdapter: ESPLocalControlAdapter,
+    ...bleAdapters(),
     provisionAdapter: provisionAdapter,
     notificationAdapter: ESPNotificationAdapter,
     oauthAdapter: espOauthAdapter,
@@ -146,11 +173,11 @@ export function getRMNeoSDKConfig(): ESPRMNeoBaseConfig {
     awsRegion: override?.awsRegion ?? rmneoSdk.awsRegion,
     iotEndpoint: override?.iotEndpoint ?? rmneoSdk.iotEndpoint,
     customStorageAdapter: asyncStorageAdapter,
-    localControlAdapter: ESPLocalControlAdapter as ESPRMNeoBaseConfig["localControlAdapter"],
-    // Native bridge uses async isConnected(); MQTTTransport types are sync.
-    mqttAdapter: ESPMQTTAdapter as unknown as ESPRMNeoBaseConfig["mqttAdapter"],
-    provisionAdapter: rmneoCompatibleProvisionAdapter as ESPRMNeoBaseConfig["provisionAdapter"],
-    localDiscoveryAdapter: EspLocalDiscoveryAdapter as ESPRMNeoBaseConfig["localDiscoveryAdapter"],
+    localControlAdapter: ESPLocalControlAdapter,
+    ...bleAdapters(),
+    mqttAdapter: ESPMQTTAdapter,
+    provisionAdapter: rmneoCompatibleProvisionAdapter,
+    localDiscoveryAdapter: EspLocalDiscoveryAdapter,
   };
 }
 
@@ -247,6 +274,8 @@ const RMNEO_SDK_FEATURES: Record<string, boolean | readonly string[]> = {
   // Neo automations do not expose Allow retrigger in the product UI.
   automationRetrigger: false,
   localControl: true,
+  bleControl: false,
+  bleOnlyProvisioning: false,
   notifications: true,
   groupSharing: true,
   subGroupSharing: true,
@@ -291,6 +320,7 @@ export const SDK_FEATURE_MAP: Record<
     automations: true,
     automationRetrigger: true,
     localControl: true,
+    bleControl: true,
     notifications: true,
     groupSharing: true,
     subGroupSharing: false,
@@ -330,6 +360,7 @@ export const SDK_FEATURE_MAP: Record<
     automations: true,
     automationRetrigger: true,
     localControl: true,
+    bleControl: true,
     notifications: true,
     groupSharing: true,
     subGroupSharing: false,

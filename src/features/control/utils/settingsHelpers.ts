@@ -4,14 +4,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { List, RefreshCw } from "lucide-react-native";
+import { List, RefreshCw, Wifi } from "lucide-react-native";
 import type { TFunction } from "i18next";
 import { getFeatures } from "@config/features.config";
 import {
   RMAKER_USER_AUTH_UPDATE_RESULT_SKIPPED_NO_REFRESH_TOKEN,
   RMAKER_USER_AUTH_UPDATE_RESULT_UPDATED,
   SUCESS,
+  WRITE_PERMISSION,
 } from "@shared/utils/constants";
+import { canRenameWithoutNameParam } from "@shared/utils/deviceNaming";
 import { saveDeviceName } from "@shared/utils/deviceNaming";
 import { getMatterControllerConfig } from "@shared/utils/matterController";
 import { getNodeRmakerUserAuthConfig } from "@shared/utils/userAuthServiceHelper";
@@ -19,6 +21,7 @@ import type { RmakerUserAuthUpdateResult } from "@shared/utils/userAuthServiceHe
 import {
   SETTINGS_QUICK_ACTION_AUTH_TOKEN,
   SETTINGS_QUICK_ACTION_DEVICE_LIST,
+  SETTINGS_QUICK_ACTION_CONFIGURE_WIFI,
   SETTINGS_SECTION_NAME,
   SAVE_DEVICE_NAME_STATUS_FAILED,
   SAVE_DEVICE_NAME_STATUS_NO_PARAM,
@@ -88,15 +91,40 @@ export const resolveSettingsDevice = (
 };
 
 /**
+ * True when the node exposes at least one settings write (writable param or
+ * Matter NodeLabel rename).
+ * @param node - CDF node on the settings screen
+ */
+export const isNodeSettingsWritable = (
+  node: ESPCDFNode | undefined,
+): boolean => {
+  if (!node) {
+    return false;
+  }
+  if (canRenameWithoutNameParam(node)) {
+    return true;
+  }
+  const params = [
+    ...(node.services?.flatMap((service) => service.params ?? []) ?? []),
+    ...(node.devices?.flatMap((device) => device.params ?? []) ?? []),
+  ];
+  return params.some((param) =>
+    param.properties?.includes(WRITE_PERMISSION),
+  );
+};
+
+/**
  * Whether settings actions should be disabled for the current user/session.
  * @param isPrimary - Node primary-user flag
- * @param isConnected - Node connectivity flag
+ * @param isReachable - True when the node has any control path up (LAN, cloud, BLE, …)
+ * @param isWritable - True when the node config exposes a writable settings surface
  * @returns True when the user cannot edit settings
  */
 export const isSettingsDisabled = (
   isPrimary: boolean,
-  isConnected: boolean,
-): boolean => !isPrimary || !isConnected;
+  isReachable: boolean,
+  isWritable: boolean,
+): boolean => !isPrimary || !isReachable || !isWritable;
 
 /**
  * Reads the optional readme URL from node config info.
@@ -213,8 +241,14 @@ export interface BuildSettingsQuickActionsInput {
   settingsDisabled: boolean;
   isUpdatingAuthToken: boolean;
   isUpdatingDeviceList: boolean;
+  /** Whether to show the Configure Wi-Fi tile (primary user, BLE-only node, Wi-Fi not set). */
+  showConfigureWifi: boolean;
+  /** True while the BLE Wi-Fi provisioning session is being prepared. */
+  isPreparingWifiProvisioning: boolean;
   onUpdateAuthToken: () => void;
   onUpdateDeviceList: () => void;
+  /** Starts the later Wi-Fi provisioning flow. */
+  onConfigureWifi: () => void;
 }
 
 /**
@@ -232,8 +266,11 @@ export const buildSettingsQuickActions = (
     settingsDisabled,
     isUpdatingAuthToken,
     isUpdatingDeviceList,
+    showConfigureWifi,
+    isPreparingWifiProvisioning,
     onUpdateAuthToken,
     onUpdateDeviceList,
+    onConfigureWifi,
   } = input;
 
   const actions: SettingsQuickActionItem[] = [];
@@ -259,6 +296,18 @@ export const buildSettingsQuickActions = (
       disabled: settingsDisabled,
       loading: isUpdatingDeviceList,
       qaId: "button_update_device_list",
+    });
+  }
+
+  if (showConfigureWifi) {
+    actions.push({
+      id: SETTINGS_QUICK_ACTION_CONFIGURE_WIFI,
+      label: t("device.settings.configureWifi"),
+      Icon: Wifi,
+      onPress: onConfigureWifi,
+      disabled: settingsDisabled,
+      loading: isPreparingWifiProvisioning,
+      qaId: "button_configure_wifi_settings",
     });
   }
 

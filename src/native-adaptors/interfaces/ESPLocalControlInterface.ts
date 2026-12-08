@@ -46,6 +46,11 @@ type ESPLocalControlNativeModule = Omit<
     username?: string,
     options?: ESPLocalControlSessionOptions | null
   ): Promise<Record<string, any>>;
+  /**
+   * Drops the native cached local-control session for `nodeId` (sync, no Promise).
+   * Optional: absent on older native builds — call with `disconnect?.(nodeId)`.
+   */
+  disconnect?(nodeId: string): void;
 };
 
 export default ESPLocalControlModule as ESPLocalControlNativeModule;

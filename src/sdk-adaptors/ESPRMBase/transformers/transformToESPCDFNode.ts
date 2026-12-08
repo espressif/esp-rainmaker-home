@@ -198,6 +198,11 @@ export function transformToESPCDFNode(
         },
     };
 
+    // Classic Matter nodes (ESPRMMatterNode) carry these; plain ESPRMNode does not.
+    const { isMatter, nodeType } = node as ESPRMNode & {
+        isMatter?: boolean;
+        nodeType?: string;
+    };
     const cdfNode = new ESPCDFNode({
         ...node,
         identifier: nodeId,
@@ -214,6 +219,8 @@ export function transformToESPCDFNode(
         isPrimaryUser: node.isPrimaryUser ?? true,
         transportOrder: node.transportOrder,
         availableTransports: node.availableTransports,
+        isMatter,
+        nodeType,
         _raw: node,
     });
 

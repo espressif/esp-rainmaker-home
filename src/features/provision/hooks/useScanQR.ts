@@ -53,6 +53,9 @@ import {
 } from "@features/provision/utils/scanQRHelpers";
 import { useDevicePermissions } from "./useDevicePermissions";
 import { PROVISION_ADD_DEVICE_SELECTION_ROUTE } from "@features/provision/constants";
+import { navigateToWifiProvision } from "@features/provision/utils/provisionNavigation";
+import { useSkipWifiProvisioningOffer } from "@features/provision/hooks/useSkipWifiProvisioningOffer";
+import type { SkipWifiDialogProps } from "@features/provision/hooks/useSkipWifiProvisioningOffer";
 
 const { width: WINDOW_WIDTH, height: WINDOW_HEIGHT } = Dimensions.get("window");
 
@@ -87,6 +90,7 @@ export interface UseScanQRReturn {
   handleScanAgain: () => void;
   handleScannedQRCode: (result: BarcodeScanningResult) => Promise<void>;
   onOverlaySizeChange: (width: number, height: number) => void;
+  skipWifiDialogProps: SkipWifiDialogProps;
 }
 
 /**
@@ -108,6 +112,7 @@ export const useScanQR = (): UseScanQRReturn => {
     requestPermissions: requestBluetoothPermissions,
     checkPermissions: checkBluetoothPermissions,
   } = useDevicePermissions();
+  const { offerIfSupported, skipWifiDialogProps } = useSkipWifiProvisioningOffer();
   const [scanned, setScanned] = useState(false);
   const scannedRef = useRef(false);
   const [cameraType, setCameraType] = useState<CameraFacing>(CAMERA_TYPE_BACK);
@@ -258,7 +263,7 @@ export const useScanQR = (): UseScanQRReturn => {
    * Navigate to WiFi setup screen.
    */
   const navigateToWifi = useCallback(() => {
-    router.push({ pathname: "/(provision)/Wifi" });
+    navigateToWifiProvision(router);
   }, [router]);
 
   /**
@@ -362,9 +367,9 @@ export const useScanQR = (): UseScanQRReturn => {
         });
         return;
       }
-      navigateToWifi();
+      await offerIfSupported(espDevice, pop, navigateToWifi);
     },
-    [markScanFailed, navigateToWifi, router, t, toast],
+    [markScanFailed, navigateToWifi, offerIfSupported, router, t, toast],
   );
 
   /**
@@ -708,5 +713,6 @@ export const useScanQR = (): UseScanQRReturn => {
     handleScanAgain,
     handleScannedQRCode,
     onOverlaySizeChange,
+    skipWifiDialogProps,
   };
 };

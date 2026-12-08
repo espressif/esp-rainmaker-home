@@ -19,6 +19,7 @@ import { globalStyles } from "@shared/theme/globalStyleSheet";
 // Hooks
 import { useTranslation } from "react-i18next";
 import { useClaiming } from "@features/provision/hooks";
+import { SkipWifiProvisioningDialog } from "@features/provision/components/SkipWifiProvisioningDialog";
 import { ESPCDFClaimStatus } from "@store";
 
 // Components
@@ -38,7 +39,7 @@ import { AlertCircle, CheckCircle } from "lucide-react-native";
  */
 const ClaimingScreen = () => {
   const { t } = useTranslation();
-  const { status, progressMessage, errorMessage, spin, handleOkPress } =
+  const { status, progressMessage, errorMessage, spin, handleOkPress, skipWifiDialogProps } =
     useClaiming();
 
   // Render
@@ -119,6 +120,7 @@ const ClaimingScreen = () => {
           )}
         </View>
       </ScreenWrapper>
+      <SkipWifiProvisioningDialog {...skipWifiDialogProps} />
     </>
   );
 };

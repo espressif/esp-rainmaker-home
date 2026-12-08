@@ -10,7 +10,10 @@ import {
   ESPCDFNodeTransport,
   ESPCDFTransportConfig,
 } from "@store";
-import { MATTER_LOCAL_TRANSPORT_KEY } from "@shared/utils/constants";
+import {
+  BLE_TRANSPORT_KEY,
+  MATTER_LOCAL_TRANSPORT_KEY,
+} from "@shared/utils/constants";
 
 /**
  * Decide whether a previously-stored transport entry should survive a cloud
@@ -36,6 +39,13 @@ function shouldCarryOver(
   ) {
     const host = entry.metadata?.host;
     return host != null && String(host).trim().length > 0;
+  }
+  if (
+    key === BLE_TRANSPORT_KEY ||
+    entry.type === BLE_TRANSPORT_KEY
+  ) {
+    const name = entry.metadata?.name;
+    return name != null && String(name).trim().length > 0;
   }
   return false;
 }

@@ -15,6 +15,7 @@ import {
   MDNS_SERVICE_TYPES_RAINMAKER_LOCAL_CTRL,
 } from "@shared/utils/constants";
 import { handleNodeTransportUpdate } from "@store";
+import { getFeatures } from "@config/features.config";
 
 /** Normalized mDNS type key (native may drop the trailing dot). */
 const normalizeServiceType = (serviceType: string): string =>
@@ -38,6 +39,7 @@ let discoveryStoreRef: ESPCDF | null = null;
  * @param store - The CDF (Connected Device Framework) store instance that manages application state
  */
 const startNodeLocalDiscovery = (store: ESPCDF) => {
+  if (!getFeatures().localControl) return;
   discoveryStoreRef = store;
   if (!discoveryLostSubscription) {
     discoveryLostSubscription = DeviceEventEmitter.addListener(

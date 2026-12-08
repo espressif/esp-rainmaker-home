@@ -69,6 +69,7 @@ const Wifi = () => {
     handleJoinOtherNetworkConnect,
     handleAgentTermsComplete,
     handleAgentTermsClose,
+    isProvisioning,
   } = useWifi();
 
   // Get selected network info
@@ -76,7 +77,8 @@ const Wifi = () => {
     (network) => network.ssid === selectedWifi,
   );
   const isSecureNetwork = selectedNetwork?.secure;
-  const isConnectDisabled = !selectedWifi || (isSecureNetwork && !password);
+  const isConnectDisabled =
+    !selectedWifi || (isSecureNetwork && !password) || isProvisioning;
 
   return (
     <>
@@ -152,7 +154,11 @@ const Wifi = () => {
               )}
 
               <Button
-                label={t("device.wifi.connect")}
+                label={
+                  isProvisioning
+                    ? t("device.settings.wifiProvisioningConnecting")
+                    : t("device.wifi.connect")
+                }
                 onPress={handleConnect}
                 disabled={isConnectDisabled}
                 style={{
@@ -166,13 +172,14 @@ const Wifi = () => {
               <TouchableOpacity
                 style={[
                   styles.joinOtherNetworkLink,
-                  isLoading && styles.joinOtherNetworkLinkDisabled,
+                  (isLoading || isProvisioning) &&
+                    styles.joinOtherNetworkLinkDisabled,
                 ]}
                 onPress={() => {
                   setIsJoinNetworkModalVisible(true);
                 }}
-                disabled={isLoading}
-                accessibilityState={{ disabled: isLoading }}
+                disabled={isLoading || isProvisioning}
+                accessibilityState={{ disabled: isLoading || isProvisioning }}
                 {...testProps("button_join_other_network_wifi")}
               >
                 <Text style={styles.joinOtherNetworkText}>

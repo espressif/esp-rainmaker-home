@@ -96,7 +96,7 @@ const { ESPMatterModule } = NativeModules as {
 /** DeviceEventEmitter event name for native Matter attribute reports (same on both platforms). */
 const ATTRIBUTE_REPORT_EVENT = "ESPMatter:attributeReport";
 
-/** Native event telling whether a subscription link is up (Android). */
+/** Native event telling whether a subscription link is up (Android and iOS). */
 const SUBSCRIPTION_STATE_EVENT = "ESPMatter:subscriptionState";
 /** States that mean the link is up: just set up, or still delivering reports. */
 const SUBSCRIPTION_LIVE_STATES: ReadonlySet<string> = new Set([

@@ -33,6 +33,9 @@ RCT_EXTERN_METHOD(setProofOfPossession:(NSString *)deviceName
                   pop:(NSString *)pop
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject)
+RCT_EXTERN_METHOD(getProofOfPossession:(NSString *)deviceName
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(initializeSession:(NSString *)deviceName
                   resolve: (RCTPromiseResolveBlock)resolve
                   reject: (RCTPromiseRejectBlock)reject)

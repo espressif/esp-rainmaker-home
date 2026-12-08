@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useMemo } from "react";
 import { View } from "react-native";
 
 // Styles
@@ -29,7 +28,10 @@ import { testProps } from "@shared/utils/testProps";
 
 // Types
 import { DeviceFallbackProps } from "@src/types/global";
-import { ESPRM_PARAM_WRITE_PROPERTY } from "@shared/utils/constants";
+import {
+  ESPRM_PARAM_WRITE_PROPERTY,
+  ESPRM_UI_HIDDEN_PARAM_TYPE,
+} from "@shared/utils/constants";
 import {
   filterUnsupportedMatterColorParams,
   isParamDisabledBySibling,
@@ -69,19 +71,17 @@ const DeviceFallback = observer(
     const bridgeParentTransports = bridgeParentNodeId
       ? store.subscriptionStore.registeredTransports[bridgeParentNodeId]
       : undefined;
-    const deviceConnected = useMemo(
-      () =>
-        getDeviceReachability(
-          storeNode,
-          registeredTransports,
-          bridgeParentTransports,
-        ).reachable,
-      [storeNode, registeredTransports, bridgeParentTransports],
-    );
+    // Not memoized: reachability reads MobX state (transports, MQTT, phone
+    // network), and the observer re-renders when any of it changes.
+    const deviceConnected = getDeviceReachability(
+      storeNode,
+      registeredTransports,
+      bridgeParentTransports,
+    ).reachable;
 
     const _paramsMap = PARAM_CONTROLS.reduce(
       (acc, control) => {
-        if (control.types.includes("esp.ui.hidden")) {
+        if (control.types.includes(ESPRM_UI_HIDDEN_PARAM_TYPE)) {
           return acc;
         }
         control.types.forEach((type) => {

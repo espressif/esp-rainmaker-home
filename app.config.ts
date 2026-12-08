@@ -100,6 +100,17 @@ const splitCsv = (v?: string): string[] =>
     .map((s) => s.trim())
     .filter(Boolean);
 
+/** Prefix radar settings from `.env`. A blank or invalid value keeps the default. */
+function bleDiscoveryFromEnv(): { namePrefix: string; radarIntervalMs: number } {
+  const prefix = process.env.BLE_NAME_PREFIX?.trim();
+  const rawInterval = process.env.BLE_RADAR_INTERVAL_MS?.trim();
+  const interval = rawInterval === undefined || rawInterval === "" ? NaN : Number(rawInterval);
+  return {
+    namePrefix: prefix ? prefix : "PROV_",
+    radarIntervalMs: Number.isSafeInteger(interval) && interval > 0 ? interval : 5000,
+  };
+}
+
 /**
  * Maps one region env file onto the runtime region-config shape consumed via
  * config/region.config.ts `getRegionConfig()`. Reads only the JS-consumable
@@ -135,6 +146,7 @@ function buildRegionConfig(env: Record<string, string>) {
       enableSchedules: flag(env.ENABLE_SCHEDULES),
       enableAutomations: flag(env.ENABLE_AUTOMATIONS),
       enableLocalControl: flag(env.ENABLE_LOCAL_CONTROL),
+      enableBleControl: flag(env.ENABLE_BLE_CONTROL),
       enableNotifications: flag(env.ENABLE_NOTIFICATIONS),
       enableGroupSharing: flag(env.ENABLE_GROUP_SHARING),
       enableOta: flag(env.ENABLE_OTA),
@@ -378,6 +390,14 @@ export default {
       matterSdk: {
         vendorId: process.env.MATTER_VENDOR_ID,
       },
+
+      bleControl: {
+        defaultUsername: process.env.BLE_CONTROL_DEFAULT_USERNAME,
+      },
+
+      // BLE discovery (prefix radar), from BLE_NAME_PREFIX and
+      // BLE_RADAR_INTERVAL_MS. A blank or invalid value keeps the default.
+      bleDiscovery: bleDiscoveryFromEnv(),
 
       // RMNeo /v1/integrations selection: iOS matches by bundle id, Android
       // by Firebase project id. Web uses extra.firebaseWeb.projectId.

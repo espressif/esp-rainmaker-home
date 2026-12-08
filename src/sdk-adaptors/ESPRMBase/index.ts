@@ -20,6 +20,9 @@ import { ESPCDFForgotPasswordRequestPayload } from "@store";
 import { transformToESPCDFUser } from "./transformers";
 import { ESPRMBaseAdaptorIdentifier } from "./constants";
 import { retryOnNetworkFailure } from "@sdk-adaptors/shared/utils/networkRetry";
+import { getFeatures } from "@config/features.config";
+import { classicBleDiscoverySdk, syncCloud } from "./utils/bleControlTransport";
+import { setBleDiscoverySdk } from "@sdk-adaptors/shared/bleDiscovery";
 
 export { ESPRMBaseAdaptorIdentifier };
 
@@ -42,11 +45,19 @@ export class ESPRMBaseSDKAdaptor implements ESPSDKAdaptor {
      * @returns CDF response indicating successful initialization.
      */
     async initializeSDK(): Promise<ESPSDKAdaptorAPIResponse> {
+        const bleControl = getFeatures().bleControl;
+        // BLE is tried last. The SDK uses a mode only when the node's
+        // `availableTransports` holds it; BLE discovery adds `ble`.
         ESPRMBase.setTransportOrder([
             ESPTransportMode.local,
             ESPTransportMode.cloud,
+            ...(bleControl ? [ESPTransportMode.ble] : []),
         ]);
         ESPRMBase.configure(this.config);
+        setBleDiscoverySdk(bleControl ? classicBleDiscoverySdk : null);
+        if (bleControl) {
+            syncCloud();
+        }
         this._authInstance = ESPRMBase.getAuthInstance();
         return {
             status: "success",

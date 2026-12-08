@@ -15,7 +15,6 @@ import type {
   ESPRMNeoGroup,
   ESPRMNeoUser,
 } from "@espressif/rainmaker-neo-base-sdk";
-import { USER_PERMISSION } from "@shared/utils/constants";
 import { withTimeout } from "@shared/utils/asyncTimeout";
 import {
   getSessionId,
@@ -29,7 +28,7 @@ import {
 } from "@shared/utils/homeSyncTracker";
 import {
   chooseHomeToShow,
-  forgetHomeShownWithoutSaving,
+  persistLastSelectedHomeId,
 } from "@sdk-adaptors/shared/utils/homeToShow";
 import {
   ensureRmneoMqttConnected,
@@ -44,17 +43,12 @@ import {
   type ESPRMNeoGroupTransform,
 } from "./utils/helpers/groupHelpers";
 import { Logger } from "./utils/logger";
-import { ESPRMNEO_CUSTOM_DATA_KEY_LAST_SELECTED_HOME_ID } from "./utils/constants";
 
 /**
  * How long the home load waits for MQTT before it loads over HTTP without it.
  * Its nodes are subscribed once MQTT is up.
  */
 const MQTT_WAIT_BEFORE_HOME_MS = 4000;
-
-type LastSelectedHomeCustomData = {
-  [ESPRMNEO_CUSTOM_DATA_KEY_LAST_SELECTED_HOME_ID]?: { value?: string };
-};
 
 /**
  * Loads homes, syncs nodes for the preferred home, then syncs other homes so
@@ -206,21 +200,7 @@ export async function syncHomeWithNodes(
   return selectedHome;
 }
 
-/**
- * Switches the active home in the store and persists the selection.
- * @param user - CDF user whose custom data stores the selection.
- * @param callbacks - Group-store mutators.
- * @param home - Home group to make current.
- */
-export async function setCurrentHome(
-  user: ESPCDFUser,
-  callbacks: GroupStoreCallbacks,
-  home: ESPCDFGroup,
-): Promise<void> {
-  forgetHomeShownWithoutSaving();
-  callbacks.setCurrentHomeId(home.id);
-  await persistLastSelectedHomeId(user, home.id);
-}
+export { setCurrentHome } from "@sdk-adaptors/shared/utils/homeToShow";
 
 /**
  * Creates a new SDK home group. CDF mapping is done by the caller.
@@ -237,16 +217,6 @@ export async function createHome(
   // the first device provisioned here is subscribable on the first attempt.
   await refreshRmneoMqttCredentials(esprmneoUser, "home.create");
   return created;
-}
-
-/**
- * Reads the persisted last-selected home id from user custom data.
- * @param user - CDF user with optional custom data blob.
- * @returns Persisted home id, or `undefined` when absent.
- */
-function getPersistedLastSelectedHomeId(user: ESPCDFUser): string | undefined {
-  const customData = user.customData as LastSelectedHomeCustomData | undefined;
-  return customData?.[ESPRMNEO_CUSTOM_DATA_KEY_LAST_SELECTED_HOME_ID]?.value;
 }
 
 /**
@@ -314,31 +284,5 @@ async function syncNodesForGroup(
       return;
     }
     Logger.error("Failed to sync nodes for group", group.id, error);
-  }
-}
-
-/**
- * Persists `lastSelectedHomeId` on the user. Skips the network write when the
- * value is already current.
- * @param user - CDF user whose custom data is updated.
- * @param homeId - Home id to persist.
- */
-async function persistLastSelectedHomeId(
-  user: ESPCDFUser,
-  homeId: string,
-): Promise<void> {
-  if (getPersistedLastSelectedHomeId(user) === homeId) {
-    return;
-  }
-
-  try {
-    await user.setCustomData({
-      [ESPRMNEO_CUSTOM_DATA_KEY_LAST_SELECTED_HOME_ID]: {
-        value: homeId,
-        perms: [{ read: [USER_PERMISSION] }, { write: [USER_PERMISSION] }],
-      },
-    });
-  } catch (error) {
-    Logger.error("Failed to persist lastSelectedHomeId:", error);
   }
 }

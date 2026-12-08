@@ -497,6 +497,7 @@ export interface ScheduleCardProps {
   onToggle?: (value: boolean) => void;
   deleteLoading?: boolean;
   toggleLoading?: boolean;
+  statusLabel?: string;
 }
 
 export interface ScheduleDeviceSelectionData {
@@ -514,7 +515,6 @@ export interface ScheduleContextType {
   initializeSchedule: () => void;
   handleSaveSchedule: () => Promise<boolean>;
   handleDeleteSchedule: () => Promise<boolean>;
-  handleScheduleSync: () => Promise<boolean>;
   checkOfflineNodes: () => boolean;
   // Helper functions
   setScheduleInfo: (schedule: any) => void;
@@ -578,7 +578,6 @@ export type ScheduleReducerAction =
   | { type: "SET_INFO"; payload: string | null }
   | { type: "SET_FLAGS"; payload: number | null }
   | { type: "SET_OUT_OF_SYNC_META"; payload: Record<string, any> }
-  | { type: "SET_SYNCING"; payload: boolean }
   | { type: "SET_SELECTED_DEVICE"; payload: { nodeId: string; deviceName: string; displayName: string } | null }
   | { type: "SET_ACTION_VALUE"; payload: { nodeId: string; device: string; param: string; value: any } }
   | { type: "DELETE_ACTION_VALUE"; payload: { nodeId: string; device: string; param: string } }
@@ -596,25 +595,6 @@ export interface ScheduleAction {
   action: Record<string, any>;
   device: ESPCDFDevice;
   displayDeviceName: string;
-}
-
-// Schedule Data Types
-export interface ScheduleData {
-  id: string;
-  name: string;
-  description: string;
-  nodes: string[];
-  actions: Record<string, any>;
-  enabled: boolean;
-  triggers: ScheduleTrigger[];
-  validity?: {
-    start: number;
-    end: number;
-  };
-  info?: string;
-  flags?: number;
-  outOfSyncMeta?: Record<string, any>;
-  devicesCount?: number;
 }
 
 export interface ScheduleTrigger {
@@ -660,7 +640,6 @@ export interface ScheduleState {
   info: string | null;
   flags: number | null;
   outOfSyncMeta: Record<string, any>;
-  isSyncing: boolean;
 }
 
 export interface ScheduleActionMap {
@@ -789,6 +768,7 @@ export interface SceneActionsProps {
   displayDeviceName: string;
   action: Record<string, any>;
   onActionPress: (device: string) => void;
+  isOutOfSync?: boolean;
 }
 
 export interface SceneItemProps {
@@ -897,9 +877,6 @@ export interface AddUserModalProps {
 export interface DeviceInfoProps {
   node: ESPCDFNode | undefined;
   nodeConfig: ESPCDFNodeConfig | undefined;
-  device: any;
-  otaInfo: OTAInfo;
-  disabled?: boolean;
 }
 
 export interface DeviceNameProps {
@@ -909,7 +886,6 @@ export interface DeviceNameProps {
   setIsEditingName: (editing: boolean) => void;
   onSave: () => void | Promise<boolean>;
   isSaving: boolean;
-  isConnected: boolean;
   disabled: boolean;
   /** Cap enforced when the rename lands on Matter NodeLabel; unset means no cap. */
   maxNameLength?: number;

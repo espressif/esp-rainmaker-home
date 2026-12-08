@@ -10,6 +10,7 @@ import {
   applyProvisionNodeTimezoneWithRetries,
   markProvisionTimezoneFailed,
 } from "./timezone";
+import { saveBleMetadata, type BleMetadata } from "@shared/utils/bleControl";
 
 const LOG_PREFIX = "[provisionNode]";
 
@@ -55,12 +56,18 @@ export const captureProvisionNodeId = (
  * @param user - Signed-in user the node belongs to.
  * @param nodeId - Node id reported by the provisioning flow.
  * @param neoLiveVerify - True on Neo; attaches the MQTT transport the TZ write needs.
+ * @param bleControlSupported - Proto-ver BLE control capability; `true` saves
+ *   `metadata.ble`; otherwise nothing is written.
+ * @param bleControlInfo - BLE name and PoP of the provisioned device, when it
+ *   was provisioned over BLE.
  * @returns The node, or null when the cloud never exposed it.
  */
 export async function finalizeProvisionedNode(
   user: ESPCDFUser,
   nodeId: string,
-  neoLiveVerify = false
+  neoLiveVerify = false,
+  bleControlSupported?: boolean,
+  bleControlInfo?: BleMetadata | null
 ): Promise<ESPCDFNode | null> {
   let node: ESPCDFNode;
   try {
@@ -108,6 +115,10 @@ export async function finalizeProvisionedNode(
   } catch (tzError) {
     markProvisionTimezoneFailed(nodeId);
     console.error(`${LOG_PREFIX} Timezone setup failed (non-blocking):`, tzError);
+  }
+
+  if (bleControlSupported && bleControlInfo) {
+    await saveBleMetadata(node, bleControlInfo);
   }
 
   return node;

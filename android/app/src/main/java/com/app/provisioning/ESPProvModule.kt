@@ -41,6 +41,7 @@ package com.app.provisioning
  import com.facebook.react.bridge.ReactContextBaseJavaModule
  import com.facebook.react.bridge.ReactMethod
  import com.facebook.react.bridge.WritableMap
+ import com.facebook.react.module.annotations.ReactModule
 import com.app.utils.ESPAppUtilityModule
  import com.facebook.react.uimanager.ReactShadowNode
  import com.facebook.react.uimanager.ViewManager
@@ -62,10 +63,16 @@ import com.app.utils.ESPAppUtilityModule
   * This module is designed for use with React Native applications.
   */
  
+ @ReactModule(name = ESPProvModule.NAME)
  class ESPProvModule(reactContext: ReactApplicationContext) :
      ReactContextBaseJavaModule(reactContext), ReactPackage {
  
      companion object {
+         const val NAME = "ESPProvModule"
+         /** The instance the bridge created. Class lookup returns null on the new architecture. */
+         @Volatile
+         internal var current: ESPProvModule? = null
+             private set
          private const val TAG = "ESPProvModule"
          /** Greppable prefix for the Wi-Fi reset path. Never carries the passphrase. */
          private const val WIFI_RESET_LOG = "[wifi-reset]"
@@ -86,7 +93,7 @@ import com.app.utils.ESPAppUtilityModule
      }
  
      private val context: Context = reactContext
-     override fun getName() = "ESPProvModule" // Name for React Native integration
+     override fun getName() = NAME
  
      private val handler = Handler(context.mainLooper) // For connection timeout
      private val appUtilityModule = ESPAppUtilityModule(reactContext) // For permission checks
@@ -114,8 +121,16 @@ import com.app.utils.ESPAppUtilityModule
      private var isConnecting = false // Tracks whether a connection is in progress
  
      init {
+         current = this
          EventBus.getDefault().register(this)
          val intentFilter = IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION)
+     }
+
+     override fun invalidate() {
+         if (current === this) {
+             current = null
+         }
+         super.invalidate()
      }
 
      /**
@@ -547,6 +562,8 @@ import com.app.utils.ESPAppUtilityModule
              if (espDevice != null) {
                  // Set device name before connecting
                  espDevice.deviceName = deviceName
+                 bleDevices[deviceName] = espDevice
+                 currentESPDevice = espDevice
                  espDevice.connectBLEDevice(bleDevice.bluetoothDevice, uuid)
  
                  handler.postDelayed({
@@ -925,6 +942,31 @@ import com.app.utils.ESPAppUtilityModule
              promise.reject("SET_POP_FAILED", e.message ?: "Failed to set PoP")
          }
      }
+
+     /**
+      * Returns the PoP that authenticated the live provision session.
+      */
+     @ReactMethod
+     fun getProofOfPossession(deviceName: String, promise: Promise) {
+         val espDevice = when {
+             bleDevices.containsKey(deviceName) || deviceList.isNotEmpty() -> {
+                 espProvisionManager?.espDevice
+             }
+
+             softAPDevices.containsKey(deviceName) -> {
+                 softAPDevices[deviceName]
+             }
+
+             else -> currentESPDevice
+         }
+
+         if (espDevice == null || espDevice.deviceName != deviceName) {
+             promise.resolve("")
+             return
+         }
+
+         promise.resolve(espDevice.proofOfPossession?.trim().orEmpty())
+     }
  
      /**
       * Initializes a secure session with the specified device.
@@ -1243,18 +1285,18 @@ import com.app.utils.ESPAppUtilityModule
                                 return
                             }
 
-                            val espDevice = ESPDevice(
+                            val scannedDevice = ESPDevice(
                                 reactApplicationContext,
                                 ESPConstants.TransportType.TRANSPORT_BLE,
                                 securityType
                             )
-                            espDevice.bluetoothDevice = device
-                            espDevice.deviceName = deviceName
-                            espDevice.primaryServiceUuid = uuid
-                            currentESPDevice = espDevice
+                            scannedDevice.bluetoothDevice = device
+                            scannedDevice.deviceName = deviceName
+                            scannedDevice.primaryServiceUuid = uuid
+                            currentESPDevice = scannedDevice
 
                             val bleDevice =
-                                deviceList.find { it.deviceName == espDevice.deviceName }
+                                deviceList.find { it.deviceName == scannedDevice.deviceName }
 
                             if (bleDevice == null) {
                                 promise.reject(
@@ -1282,6 +1324,11 @@ import com.app.utils.ESPAppUtilityModule
                                     espDevice.bluetoothDevice = bleDevice.bluetoothDevice
                                     espDevice.deviceName = deviceName
                                     espDevice.primaryServiceUuid = uuid
+                                    if (!proofOfPossession.isNullOrBlank()) {
+                                        espDevice.setProofOfPossession(proofOfPossession)
+                                    }
+                                    bleDevices[deviceName] = espDevice
+                                    currentESPDevice = espDevice
                                     // Pass scanResult to include advertisement data
                                     promise.resolve(createDeviceMap(espDevice, scanResult))
                                 } else {
@@ -1344,6 +1391,9 @@ import com.app.utils.ESPAppUtilityModule
                          espDevice.deviceName = targetDevice.wifiName
                          espDevice.wifiDevice.wifiName = targetDevice.wifiName
                          espDevice.wifiDevice.password = ""
+                         if (!proofOfPossession.isNullOrBlank()) {
+                             espDevice.setProofOfPossession(proofOfPossession)
+                         }
  
                          softAPDevices[targetDevice.wifiName] = espDevice
                          currentESPDevice = espDevice
@@ -1432,6 +1482,36 @@ import com.app.utils.ESPAppUtilityModule
                 Log.e(TAG, "Error disconnecting device: ${e.message}")
             }
         }
+    }
+
+    /**
+     * Hands the live BLE provision session to BLE control. The GATT link stays up;
+     * this module stops treating the device as its own session.
+     */
+    internal fun releaseBleSessionForControl(deviceName: String): ESPDevice? {
+        val trimmed = deviceName.trim()
+        if (trimmed.isEmpty()) return null
+        val live = espProvisionManager?.espDevice
+        val espDevice = when {
+            live != null && live.deviceName == trimmed -> live
+            bleDevices[trimmed]?.deviceName == trimmed -> bleDevices[trimmed]
+            else -> null
+        }
+        // The Android provisioning lib exposes no session state; a connected link is the closest check.
+        if (espDevice == null || !isDeviceConnected) {
+            Log.w(
+                TAG,
+                "releaseBleSessionForControl: no live session for $trimmed " +
+                    "(manager=${live?.deviceName} connected=$isDeviceConnected)",
+            )
+            return null
+        }
+        bleDevices.remove(trimmed)
+        deviceList.removeAll { it.deviceName == trimmed }
+        currentESPDevice = null
+        isDeviceConnected = false
+        connectionPromise = null
+        return espDevice
     }
 
     /**

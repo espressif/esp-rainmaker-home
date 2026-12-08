@@ -5,18 +5,26 @@
  */
 
 import { useState, useEffect, useRef } from "react";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { useCDF } from "@shared/hooks/useCDF";
 import { useToast } from "@shared/hooks/useToast";
-import { useWifiStorage } from "./useWifiStorage";
+import { persistWifiCredential, useWifiStorage } from "./useWifiStorage";
 import { ESPCDFProvisioningDevice } from "@store";
 import type { WifiNetwork } from "@src/types/global";
 import { isAIAgentFromAdvertisement } from "@shared/utils/device";
 import { getAgentTermsAccepted } from "@features/agent/utils/storage";
 import StorageAdapter from "@native-adaptors/implementations/ESPAsyncStorage";
+import { startBleDiscovery } from "@integrations/bleDiscovery";
+import { markNodeWifiConfigured } from "@features/provision/utils/bleWifiLaterProvision";
+import {
+  BLE_WIFI_LATER_PROVISION_NODE_ID_PARAM,
+  BLE_WIFI_LATER_PROVISION_PARAM,
+} from "@features/provision/utils/provisionNavigation";
 
 const LAST_USED_WIFI_KEY = "@wifi_last_used_ssid";
+/** `ESPProvisionStatus.success` from the native provision adapter. */
+const WIFI_CREDENTIALS_ACCEPTED = 0;
 
 interface UseWifiReturn {
   wifiList: WifiNetwork[];
@@ -42,6 +50,7 @@ interface UseWifiReturn {
   handleAgentTermsComplete: () => void;
   handleAgentTermsClose: () => void;
   handleJoinOtherNetworkConnect: (ssid: string, password: string) => Promise<void>;
+  isProvisioning: boolean;
 }
 
 /**
@@ -51,8 +60,19 @@ export const useWifi = (): UseWifiReturn => {
   const { t } = useTranslation();
   const toast = useToast();
   const router = useRouter();
-  const { store } = useCDF();
+  const { store, syncHomeWithNodes } = useCDF();
   const { getNetworkPassword } = useWifiStorage();
+  const {
+    [BLE_WIFI_LATER_PROVISION_PARAM]: bleWifiLaterProvisionParam,
+    [BLE_WIFI_LATER_PROVISION_NODE_ID_PARAM]: laterProvisionNodeIdParam,
+  } = useLocalSearchParams<{
+    [BLE_WIFI_LATER_PROVISION_PARAM]?: string;
+    [BLE_WIFI_LATER_PROVISION_NODE_ID_PARAM]?: string;
+  }>();
+  const isBleWifiLaterProvision = bleWifiLaterProvisionParam === "true";
+  const laterProvisionNodeId = Array.isArray(laterProvisionNodeIdParam)
+    ? laterProvisionNodeIdParam[0]
+    : laterProvisionNodeIdParam;
 
   const [wifiList, setWifiList] = useState<WifiNetwork[]>([]);
   const [selectedWifi, setSelectedWifi] = useState("");
@@ -64,9 +84,12 @@ export const useWifi = (): UseWifiReturn => {
   const [isModalVisible, setIsModalVisible] = useState(false);
   const [showAgentTerms, setShowAgentTerms] = useState(false);
   const [isJoinNetworkModalVisible, setIsJoinNetworkModalVisible] = useState(false);
+  const [isProvisioning, setIsProvisioning] = useState(false);
 
   const user = store?.userStore?.user;
   const device: ESPCDFProvisioningDevice = store?.nodeStore?.connectedDevice as ESPCDFProvisioningDevice;
+  const isBleWifiLaterProvisionRef = useRef(isBleWifiLaterProvision);
+  isBleWifiLaterProvisionRef.current = isBleWifiLaterProvision;
 
   /**
    * Check if device is an AI Agent based on advertisement data
@@ -86,6 +109,25 @@ export const useWifi = (): UseWifiReturn => {
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional hook deps
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (!isBleWifiLaterProvisionRef.current || !store) {
+        return;
+      }
+      const connected = store.nodeStore.connectedDevice;
+      if (connected) {
+        connected.disconnect().catch((disconnectError: any) => {
+          if (__DEV__) {
+            console.error("Error disconnecting device:", disconnectError);
+          }
+        });
+        store.nodeStore.connectedDevice = null;
+      }
+      startBleDiscovery(store);
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- unmount-only cleanup
   }, []);
 
   // Only load/clear password when user selects a *different* network.
@@ -153,6 +195,56 @@ export const useWifi = (): UseWifiReturn => {
   };
 
   /**
+   * Sends Wi-Fi credentials over the open BLE session (already-associated node).
+   */
+  const applyWifiCredentialsForLaterProvision = async (
+    ssid: string,
+    networkPassword: string,
+    saveCredentials: boolean
+  ): Promise<void> => {
+    if (!device || isProvisioning) {
+      toast.showError(t("device.settings.wifiProvisioningBleRequired"));
+      return;
+    }
+
+    setIsProvisioning(true);
+    try {
+      const status = await device.setNetworkCredentials(ssid, networkPassword);
+      if (status !== WIFI_CREDENTIALS_ACCEPTED) {
+        toast.showError(t("device.settings.wifiProvisioningFailed"));
+        return;
+      }
+
+      if (saveCredentials && networkPassword) {
+        await persistWifiCredential(ssid, networkPassword);
+      }
+
+      try {
+        await device.disconnect();
+      } catch (disconnectError) {
+        // Session may already be gone after the device joins Wi-Fi.
+        if (__DEV__) {
+          console.error("Error disconnecting device:", disconnectError);
+        }
+      }
+      store.nodeStore.connectedDevice = null;
+      if (laterProvisionNodeId) {
+        markNodeWifiConfigured(laterProvisionNodeId);
+      }
+      startBleDiscovery(store);
+      void syncHomeWithNodes?.({ force: true });
+
+      toast.showSuccess(t("device.settings.wifiProvisioningSuccess"));
+      router.back();
+    } catch (error) {
+      console.error("[Wifi] BLE later Wi-Fi provision failed:", error);
+      toast.showError(t("device.settings.wifiProvisioningFailed"));
+    } finally {
+      setIsProvisioning(false);
+    }
+  };
+
+  /**
    * Handle WiFi connection
    */
   const handleConnect = async () => {
@@ -173,6 +265,15 @@ export const useWifi = (): UseWifiReturn => {
 
     await StorageAdapter.setItem(LAST_USED_WIFI_KEY, selectedWifi);
     setLastUsedSsid(selectedWifi);
+
+    if (isBleWifiLaterProvision) {
+      await applyWifiCredentialsForLaterProvision(
+        selectedWifi,
+        password || "",
+        shouldSave
+      );
+      return;
+    }
 
     // Stored only once the device accepts them, so the choice travels onward.
     router.push({
@@ -200,6 +301,10 @@ export const useWifi = (): UseWifiReturn => {
    */
   const handleJoinOtherNetworkConnect = async (ssid: string, password: string) => {
     setIsJoinNetworkModalVisible(false);
+    if (isBleWifiLaterProvision) {
+      await applyWifiCredentialsForLaterProvision(ssid, password, false);
+      return;
+    }
     router.push({
       pathname: "/(provision)/Provision",
       params: { ssid, password },
@@ -219,7 +324,11 @@ export const useWifi = (): UseWifiReturn => {
   const handleAgentTermsClose = () => {
     setShowAgentTerms(false);
     if (device) {
-      device.disconnect();
+      device.disconnect().catch((disconnectError) => {
+        if (__DEV__) {
+          console.error("Error disconnecting device:", disconnectError);
+        }
+      });
       store.nodeStore.connectedDevice = null;
     }
     router.back();
@@ -249,5 +358,6 @@ export const useWifi = (): UseWifiReturn => {
     handleJoinOtherNetworkConnect,
     handleAgentTermsComplete,
     handleAgentTermsClose,
+    isProvisioning,
   };
 };

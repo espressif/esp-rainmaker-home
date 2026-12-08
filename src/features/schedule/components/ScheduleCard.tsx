@@ -62,6 +62,7 @@ const ScheduleCard = ({
   onToggle,
   deleteLoading = false,
   toggleLoading = false,
+  statusLabel,
   qaId,
 }: ScheduleCardProps & { qaId?: string }) => {
   const { t } = useTranslation();
@@ -136,6 +137,14 @@ const ScheduleCard = ({
           </TouchableOpacity>
         )}
       </View>
+      {statusLabel ? (
+        <Text
+          style={[globalStyles.secondaryText, styles.statusLabel]}
+          numberOfLines={1}
+        >
+          {statusLabel}
+        </Text>
+      ) : null}
 
       <View style={globalStyles.scheduleRepeatContainer}>
         <Text style={globalStyles.secondaryText}>{t("schedule.createSchedule.repeat")}</Text>
@@ -256,6 +265,9 @@ const styles = StyleSheet.create({
   },
   deleteButton: {
     backgroundColor: tokens.colors.red,
+  },
+  statusLabel: {
+    color: tokens.colors.warn,
   },
 });
 

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { Linking } from "react-native";
 import * as WebBrowser from "expo-web-browser";
 import { POLLING, USER_PERMISSION } from "./constants";
 import type { PollOptions, PollResult } from "@src/types/global";
@@ -59,10 +60,22 @@ export function parseRouteParamBoolean(
 }
 
 /**
- * Handles open url logic for this module.
+ * Opens an external URL in the in-app browser (Chrome Custom Tabs / SFSafariViewController),
+ * falling back to the system browser when the in-app browser is unavailable or rejects.
+ * Never throws: a link that fails to open must not take the calling screen down with it.
+ * @param url Absolute URL to open.
  */
-export const openUrl = (url: string) => {
-  WebBrowser.openBrowserAsync(url);
+export const openUrl = async (url: string): Promise<void> => {
+  try {
+    await WebBrowser.openBrowserAsync(url);
+  } catch (error) {
+    console.error("In-app browser failed to open URL, falling back to the system browser:", error);
+    try {
+      await Linking.openURL(url);
+    } catch (fallbackError) {
+      console.error("Failed to open URL:", fallbackError);
+    }
+  }
 };
 /**
  * Creates a deep clone of an object or array

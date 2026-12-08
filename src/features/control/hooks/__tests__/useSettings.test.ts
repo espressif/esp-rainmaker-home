@@ -20,6 +20,7 @@ const mockLeaveGuard: {
 } = { blocked: false };
 let mockStore: unknown;
 let mockIsNamedByMatterNodeLabel = false;
+let mockSupportsLaterWifi = false;
 
 jest.mock("@react-navigation/native", () => ({
   useNavigation: () => mockNavigation,
@@ -35,11 +36,16 @@ jest.mock("expo-router", () => ({
   router: { dismissTo: jest.fn() },
   useRouter: () => ({ back: jest.fn(), push: jest.fn() }),
   useLocalSearchParams: () => ({ id: "node-1", device: "Light" }),
+  useFocusEffect: jest.fn(),
 }));
 jest.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
-jest.mock("lucide-react-native", () => ({ List: () => null, RefreshCw: () => null }));
+jest.mock("lucide-react-native", () => ({
+  List: () => null,
+  RefreshCw: () => null,
+  Wifi: () => null,
+}));
 jest.mock("@config/features.config", () => ({
   getFeatures: () => ({ ota: false }),
 }));
@@ -50,7 +56,17 @@ jest.mock("@shared/hooks/useToast", () => ({ useToast: () => mockToast }));
 jest.mock("@shared/hooks/useIdentifyAction", () => ({
   useIdentifyAction: () => ({ isIdentifying: false, identify: jest.fn() }),
 }));
-jest.mock("@shared/utils/device", () => ({ hasActiveControlPath: () => true }));
+jest.mock("@shared/utils/device", () => ({
+  getNodeReachability: () => ({ reachable: true, source: "cloud" }),
+}));
+// The real module loads native AsyncStorage through BLE control metadata.
+jest.mock("@features/provision/utils/bleWifiLaterProvision", () => ({
+  nodeSupportsLaterWifiProvisioning: () => mockSupportsLaterWifi,
+  prepareBleWifiLaterProvision: jest.fn(),
+}));
+jest.mock("@features/provision/utils/provisionNavigation", () => ({
+  navigateToBleWifiLaterProvision: jest.fn(),
+}));
 jest.mock("@shared/utils/deviceIdentify", () => ({
   canIdentifyDevice: () => false,
   identifyDevice: jest.fn(),
@@ -75,6 +91,7 @@ jest.mock("@shared/utils/constants", () => ({
   RMAKER_USER_AUTH_UPDATE_RESULT_SKIPPED_NO_REFRESH_TOKEN: "skipped",
   RMAKER_USER_AUTH_UPDATE_RESULT_UPDATED: "updated",
   SUCESS: "success",
+  WRITE_PERMISSION: "write",
 }));
 jest.mock("@shared/utils/matterBasicInformation", () => ({
   MATTER_NODE_LABEL_MAX_LENGTH: 32,
@@ -294,5 +311,36 @@ describe("useSettings device name", () => {
       expect(mockNavigation.dispatch).not.toHaveBeenCalled();
       expect(mockLeaveGuard.blocked).toBe(true);
     });
+  });
+});
+
+describe("useSettings Configure Wi-Fi quick action", () => {
+  const configureWifi = (result: ReturnType<typeof renderSettings>["result"]) =>
+    result.current.settingsQuickActions.find(
+      (action) => action.id === "configure_wifi",
+    );
+
+  beforeEach(() => {
+    mockSupportsLaterWifi = true;
+  });
+
+  afterEach(() => {
+    mockSupportsLaterWifi = false;
+  });
+
+  it("is shown to the primary user, gated like the other actions", () => {
+    setUpDevice();
+    const { result } = renderSettings();
+    expect(configureWifi(result)).toMatchObject({ disabled: false });
+  });
+
+  it("is hidden from a secondary user", () => {
+    setUpDevice();
+    const node = (mockStore as {
+      nodeStore: { nodesByIDMap: Record<string, { isPrimaryUser: boolean }> };
+    }).nodeStore.nodesByIDMap["node-1"];
+    node.isPrimaryUser = false;
+    const { result } = renderSettings();
+    expect(configureWifi(result)).toBeUndefined();
   });
 });

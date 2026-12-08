@@ -63,7 +63,7 @@
             android:value="https://app.rainmaker.espressif.com/ota/prod/global/android/manifest.json" />
         <meta-data
             android:name="expo.modules.updates.EXPO_RUNTIME_VERSION"
-            android:value="6f298c08499948eb44c391f371153f43f604996b" />
+            android:value="454ce6b5cc3f9e93e465623666e040b14f80db0a" />
         <!--
             Signing verification. Cert PEM is baked from deployment/ota/certs/certificate.pem
             via deployment/ota/scripts/sync-signing-cert.js. CI runs the same script in check

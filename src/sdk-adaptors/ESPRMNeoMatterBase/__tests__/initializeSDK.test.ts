@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { ESPRMNeoBase } from "@espressif/rainmaker-neo-base-sdk";
 import { ESPRMNeoMatterBase } from "@espressif/rainmaker-neo-matter-sdk";
 import { StartupError } from "@shared/utils/startupError";
 import { ESPRMNeoMatterBaseSDKAdaptor } from "../index";
@@ -80,6 +81,14 @@ describe("ESPRMNeoMatterBaseSDKAdaptor.initializeSDK", () => {
       status: "success",
     });
     expect(mockSetGlobalChannelOrder).toHaveBeenCalledWith(["matter", "mqtt"]);
+  });
+
+  it("sets the transport order to local then mqtt", async () => {
+    initializeMatterSubscription.mockResolvedValue(undefined);
+
+    await makeAdaptor().initializeSDK();
+
+    expect(ESPRMNeoBase.setTransportOrder).toHaveBeenCalledWith(["local", "mqtt"]);
   });
 
   it("hands the cloud bridge a duplicate filter that asks the subscription adapter", async () => {

@@ -43,6 +43,7 @@ export const SchedulesScreen = observer(() => {
   const { t } = useTranslation();
   const {
     schedulesList,
+    statusLabels,
     isLoading,
     isRefreshing,
     isEditing,
@@ -103,6 +104,7 @@ export const SchedulesScreen = observer(() => {
                 refreshing={isRefreshing}
                 isEditing={isEditing}
                 scheduleLoadingStates={scheduleLoadingStates}
+                statusLabels={statusLabels}
                 onRefresh={refreshSchedules}
                 onScheduleAction={handleScheduleAction}
               />

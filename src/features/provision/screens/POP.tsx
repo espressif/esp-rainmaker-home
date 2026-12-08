@@ -21,6 +21,7 @@ import { globalStyles } from "@shared/theme/globalStyleSheet";
 // Hooks
 import { useTranslation } from "react-i18next";
 import { usePOP } from "@features/provision/hooks";
+import { SkipWifiProvisioningDialog } from "@features/provision/components/SkipWifiProvisioningDialog";
 
 // Components
 import { ScreenWrapper, Header, Input, Button } from "@shared/components";
@@ -39,7 +40,7 @@ import { testProps } from "@shared/utils/testProps";
  */
 const POPScreen = () => {
   const { t } = useTranslation();
-  const { popCode, isLoading, setPopCode, handleVerify } = usePOP();
+  const { popCode, isLoading, setPopCode, handleVerify, skipWifiDialogProps } = usePOP();
 
   return (
     <>
@@ -132,6 +133,7 @@ const POPScreen = () => {
           </ScrollView>
         </KeyboardAvoidingView>
       </ScreenWrapper>
+      <SkipWifiProvisioningDialog {...skipWifiDialogProps} />
     </>
   );
 };

@@ -31,9 +31,7 @@ export interface ESPMatterNativeInterface {
   cancelCommissioning?(): Promise<{ cancelled: boolean }>;
 }
 
-const matterModule =
-  (NativeModules as any).ESPMatterModule ??
-  (NativeModules as any).ESPMatterCommissionModule;
+const matterModule = (NativeModules as any).ESPMatterModule;
 
 if (!matterModule) {
   console.error("ESPMatterNativeInterface is not available in NativeModules!");

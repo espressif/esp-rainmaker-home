@@ -14,6 +14,10 @@ import {
   captureProvisionNodeId,
   finalizeProvisionedNode,
 } from "@shared/utils/provisionNode";
+import {
+  bleMetadataFromSession,
+  supportsBleControl,
+} from "@shared/utils/bleControl";
 import { ProvisionType } from "@espressif/rainmaker-base-sdk";
 import ESPAppUtilityAdapter from "@native-adaptors/implementations/ESPAppUtilityAdapter";
 import { ADD_DEVICE_BACKGROUND_TASK } from "@shared/utils/constants";
@@ -44,6 +48,7 @@ export async function addDeviceProvision(
   };
 
   const provisionType = await provisioningDevice.checkChallengeResponseSupport() ? ProvisionType.CHAL_RESP : ProvisionType.MQTT;
+  const bleControlSupported = await supportsBleControl(provisioningDevice);
 
   try {
     // Holds iOS background time so the provisioning cloud calls finish if the app goes to the background.
@@ -67,7 +72,13 @@ export async function addDeviceProvision(
     return null;
   }
 
-  const node = await finalizeProvisionedNode(user, nodeId);
+  const node = await finalizeProvisionedNode(
+    user,
+    nodeId,
+    false,
+    bleControlSupported,
+    bleMetadataFromSession(provisioningDevice)
+  );
   if (!node) {
     return null;
   }

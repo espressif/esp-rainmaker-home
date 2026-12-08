@@ -15,6 +15,8 @@ import {
   useDraftBaseline,
 } from "@shared/hooks/useUnsavedChangesGuard";
 import { stableStringify } from "@shared/utils/common";
+import { isNodeReachable } from "@shared/utils/device";
+import { getDeviceDisplayName } from "@shared/utils/deviceDisplayName";
 import { LoadingState } from "@src/types/global";
 import {
   SCHEDULE_RELATIVE_DEFAULT_SECONDS,
@@ -42,7 +44,7 @@ export const useCreateSchedule = () => {
   const { t } = useTranslation();
   const toast = useToast();
   const {
-    store: { scheduleStore },
+    store: { scheduleStore, nodeStore },
   } = useCDF();
   const { scheduleName: paramScheduleName, scheduleId: paramScheduleId } =
     useLocalSearchParams();
@@ -65,6 +67,7 @@ export const useCreateSchedule = () => {
     save: false,
     delete: false,
   });
+  const [outOfRangeNames, setOutOfRangeNames] = useState<string[]>([]);
   // Flips in the same batch as the init-effect dispatches below (edit-mode
   // load / create-mode defaults), so the unsaved-changes baseline never
   // captures a half-initialized draft.
@@ -168,8 +171,8 @@ export const useCreateSchedule = () => {
    */
   useEffect(() => () => resetState(), [resetState]);
 
-  // Handle save schedule
-  const handleSave = async () => {
+  // Save schedule (existing save path)
+  const saveSchedule = async () => {
     setLoading((prev) => ({ ...prev, save: true }));
     try {
       const validation = validateScheduleData(
@@ -189,6 +192,38 @@ export const useCreateSchedule = () => {
     } finally {
       setLoading((prev) => ({ ...prev, save: false }));
     }
+  };
+
+  // Handle save schedule: ask first when an edit targets unreachable nodes
+  const handleSave = async () => {
+    if (state.isEditing) {
+      const schedule = scheduleStore.schedulesByID?.[state.scheduleId];
+      const outOfRangeIds = Object.keys({
+        ...schedule?.action,
+        ...state.actions,
+      }).filter((id) => !isNodeReachable(id));
+      if (outOfRangeIds.length > 0) {
+        setOutOfRangeNames(
+          outOfRangeIds.map((id) => {
+            const live = nodeStore.nodesByIDMap[id];
+            return live ? getDeviceDisplayName(live.devices?.[0], live) || id : id;
+          }),
+        );
+        return;
+      }
+    }
+    await saveSchedule();
+  };
+
+  // Confirm the out-of-range dialog and save
+  const confirmOutOfRange = () => {
+    setOutOfRangeNames([]);
+    saveSchedule();
+  };
+
+  // Close the out-of-range dialog without saving
+  const cancelOutOfRange = () => {
+    setOutOfRangeNames([]);
   };
 
   // Handle delete schedule
@@ -295,7 +330,18 @@ export const useCreateSchedule = () => {
 
   // Get warning message for offline nodes
   const warning = useMemo(() => {
-    if (checkOfflineNodes()) {
+    let hasOfflineNodes: boolean;
+    try {
+      hasOfflineNodes = checkOfflineNodes();
+    } catch (error) {
+      // A missing node counts as not connected so the screen still renders.
+      console.warn(
+        "[useCreateSchedule] checkOfflineNodes failed:",
+        error instanceof Error ? error.message : error
+      );
+      hasOfflineNodes = true;
+    }
+    if (hasOfflineNodes) {
       return t("schedule.schedules.someDevicesNotConnected");
     }
     return "";
@@ -325,6 +371,11 @@ export const useCreateSchedule = () => {
     isDiscardDialogOpen,
     confirmDiscard,
     cancelDiscard,
+    // Out-of-range confirm
+    isOutOfRangeDialogOpen: outOfRangeNames.length > 0,
+    outOfRangeNames,
+    confirmOutOfRange,
+    cancelOutOfRange,
     // Handlers
     handleSave,
     handleDelete,

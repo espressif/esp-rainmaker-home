@@ -13,7 +13,28 @@ class ESPProvModule: NSObject, ESPDeviceConnectionDelegate, RCTBridgeModule {
   static func moduleName() -> String {
     return "ESPProvModule"
   }
-  
+
+  /// Used by {@link ESPBleControlModule} to adopt the open provision GATT session.
+  private(set) weak static var current: ESPProvModule?
+
+  override init() {
+    super.init()
+    ESPProvModule.current = self
+  }
+
+  /// Moves a live BLE provision session off this module. The device stays connected.
+  /// - Returns: The connected device, or nil when none is established for `deviceName`.
+  func releaseBleDeviceForControl(named deviceName: String) -> ESPDevice? {
+    guard let device = espDevices.removeValue(forKey: deviceName) else { return nil }
+    guard device.isSessionEstablished() else {
+      espDevices[deviceName] = device
+      return nil
+    }
+    popRecords.removeValue(forKey: deviceName)
+    resolveList.removeValue(forKey: deviceName)
+    return device
+  }
+
   private var pop = ""
   private var espDevices: [String : ESPDevice] = [:]
   private var softAPPasswords: [String : String] = [:]
@@ -246,9 +267,24 @@ class ESPProvModule: NSObject, ESPDeviceConnectionDelegate, RCTBridgeModule {
       
       // Store the Proof of Possession (PoP) string in the popRecords dictionary
       popRecords[deviceName] = pop
+      if !pop.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        espDevice.proofOfPossession = pop
+      }
       
       // Resolve the promise to indicate the operation was successful
       resolve(true)
+  }
+
+  /// Returns the PoP that authenticated the live provision session.
+  @objc(getProofOfPossession:resolve:reject:)
+  func getProofOfPossession(deviceName: String, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    let fromRecords = popRecords[deviceName]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    if !fromRecords.isEmpty {
+      resolve(fromRecords)
+      return
+    }
+    let fromDevice = espDevices[deviceName]?.proofOfPossession?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    resolve(fromDevice)
   }
   
   /// Initializes a session with a specified ESP device.

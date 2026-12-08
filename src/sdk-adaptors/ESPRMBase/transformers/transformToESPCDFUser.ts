@@ -21,13 +21,16 @@ import {
     ESPCDFAssumeRoleRequest,
     ESPCDFAssumeRoleResponse,
 } from "@store";
+import { mirrorSessionPopOnRaw } from "@shared/utils/bleControl/provision";
 import { mapNodeUpdateDataToEvent } from "@shared/utils/subscriptionHelper";
-import { ESPRMUser, ESPSecurity, ESPTransport, ESPRMEventType, UserCustomDataRequest, ESPGroupSharingRequest, ESPRMGroup, ESPRMBase, ESPNodeUpdateData, type ESPSessionEndedData } from "@espressif/rainmaker-base-sdk";
+import { getSessionId, isSessionActive } from "@shared/utils/userSession";
+import { ESPRMUser, ESPSecurity, ESPTransport, ESPRMEventType, UserCustomDataRequest, ESPGroupSharingRequest, ESPRMGroup, ESPRMBase, ESPNodeUpdateData, ESPSessionEndedData } from "@espressif/rainmaker-base-sdk";
 import { ESPRMBaseAdaptorIdentifier } from "../constants";
 import { syncHomeWithNodes as esprmSyncHomeWithNodes, setCurrentHome as esprmSetCurrentHome, createHome as esprmCreateHome } from "../groupSync";
 import { addDeviceProvision } from "../addDeviceProvision";
 import { addOnNetworkDeviceProvision } from "../addOnNetworkDeviceProvision";
 import { subscribableSdkNodes } from "../utils/subscribableNodes";
+import { addBleOnlyDeviceProvision } from "../addBleOnlyDeviceProvision";
 import { transformToESPCDFGroup } from "./transformToESPCDFGroup";
 import { transformToESPCDFGroupSharingRequest } from "./transformToESPCDFGroupSharingRequest";
 import { transformToESPCDFProvisioningDevice } from "./transformToESPCDFProvisioningDevice";
@@ -91,6 +94,19 @@ export function transformToESPCDFUser(
     };
 
     const subscribedNodeIdList: string[] = [];
+    const sessionId = getSessionId();
+    let latestOnNodeUpdate: ESPCDFSubscribeToNodeUpdatesRequestParams["onNodeUpdate"];
+
+    /**
+     * One handler for the life of this transformer, so a repeat subscribe adds
+     * no second callback to the channels' per-node sets.
+     */
+    const handleNodeUpdate = (update: ESPNodeUpdateData) => {
+        // Every `endUserSession` caller logs out or creates a new transformer,
+        // so updates that arrive after the session ends have no reader.
+        if (!isSessionActive(sessionId)) return;
+        latestOnNodeUpdate?.(mapNodeUpdateDataToEvent(update));
+    };
 
     // Create operations object that wraps ESPRMUser methods
     const operations: ESPCDFUserOperation = {
@@ -288,7 +304,11 @@ export function transformToESPCDFUser(
                 softAPPassword,
                 username
             );
-            return transformToESPCDFProvisioningDevice(espDevice);
+            const cdfDevice = transformToESPCDFProvisioningDevice(espDevice);
+            if (proofOfPossession?.trim()) {
+                mirrorSessionPopOnRaw(cdfDevice._raw, proofOfPossession);
+            }
+            return cdfDevice;
         },
         async getGroupById(groupId: string, options: Record<string, any>): Promise<any> {
             const getGroupByIdRequest = {
@@ -369,14 +389,14 @@ export function transformToESPCDFUser(
         async addOnNetworkDevice(user, params, callbacks) {
             return addOnNetworkDeviceProvision(user as ESPCDFUser, params, callbacks);
         },
+        async addBleOnlyDevice(user, params, callbacks) {
+            return addBleOnlyDeviceProvision(user as ESPCDFUser, params, callbacks);
+        },
 
         async subscribeToNodeUpdates(params: ESPCDFSubscribeToNodeUpdatesRequestParams): Promise<void> {
+            latestOnNodeUpdate = params.onNodeUpdate ?? latestOnNodeUpdate;
             const subscriptionManager = ESPRMBase.subscriptionManager;
             const sdkNodes = subscribableSdkNodes(params.nodeList, "[transformToESPCDFUser]");
-            const handleNodeUpdate = (update: ESPNodeUpdateData) => {
-                const nodeUpdateEvent = mapNodeUpdateDataToEvent(update);
-                params.onNodeUpdate?.(nodeUpdateEvent);
-            };
 
             await subscriptionManager.subscribeToAllNodes(sdkNodes, handleNodeUpdate);
             subscribedNodeIdList.length = 0;

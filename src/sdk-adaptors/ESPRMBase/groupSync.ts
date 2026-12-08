@@ -24,11 +24,9 @@ import { transformToESPCDFNodes } from "./transformers/transformToESPCDFNode";
 import { HomeSyncGivenUpError } from "@shared/utils/homeSyncTracker";
 import {
   chooseHomeToShow,
-  forgetHomeShownWithoutSaving,
+  persistLastSelectedHomeId,
 } from "@sdk-adaptors/shared/utils/homeToShow";
 import type { CreateGroupRequest, ESPRMGroup, ESPRMUser } from "@espressif/rainmaker-base-sdk";
-
-const USER_PERMISSION = "user";
 
 /** RainMaker adapter: sync homes and nodes. Awaits selected-home nodes; other homes sync in background via callbacks.addNodesToGroup. */
 export async function syncHomeWithNodes(
@@ -118,40 +116,7 @@ async function fetchNodesForGroup(group: ESPCDFGroup): Promise<ESPCDFNode[]> {
   return transformToESPCDFNodes(nodes, "groupSync.fetchNodesForGroup");
 }
 
-export async function setCurrentHome(
-  user: ESPCDFUser,
-  callbacks: GroupStoreCallbacks,
-  home: ESPCDFGroup
-): Promise<void> {
-  forgetHomeShownWithoutSaving();
-  callbacks.setCurrentHomeId(home.id);
-  await persistLastSelectedHomeId(user, home.id);
-}
-
-/**
- * Persists `lastSelectedHomeId` in the user's custom data. Skips the network
- * write when the stored value is already current (store-first; the CDF keeps
- * `user.customData` in sync after every custom-data read and write).
- */
-async function persistLastSelectedHomeId(
-  user: ESPCDFUser,
-  homeId: string
-): Promise<void> {
-  if (user.customData?.lastSelectedHomeId?.value === homeId) return;
-  try {
-    await user.setCustomData({
-      lastSelectedHomeId: {
-        value: homeId,
-        perms: [
-          { read: [USER_PERMISSION] },
-          { write: [USER_PERMISSION] },
-        ],
-      },
-    });
-  } catch (e) {
-    console.error("[groupSync] Failed to persist last selected home:", e);
-  }
-}
+export { setCurrentHome } from "@sdk-adaptors/shared/utils/homeToShow";
 
 export async function createHome(user: ESPRMUser, params: ESPCDFCreateHomeRequestParams): Promise<ESPRMGroup> {
   const requestPayload: CreateGroupRequest = {

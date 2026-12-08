@@ -19,9 +19,13 @@ import {
   PROVISION_ADD_DEVICE_SELECTION_ROUTE,
   PROVISION_SCAN_QR_ROUTE,
 } from "@features/provision/constants";
-import { startNodeLocalDiscovery } from "@features/group/utils/localDiscovery";
+import { startAllDiscovery } from "@features/group/utils/startAllDiscovery";
 import { startMatterLocalDiscovery } from "@features/matter/utils/matterLocalDiscovery";
 import { loadHomeNodes } from "@features/group/utils/homeNodes";
+import {
+  onBleDiscoveryHomeRefresh,
+  startBleDiscovery,
+} from "@integrations/bleDiscovery";
 import type { RoomTab } from "@src/types/global";
 import { getFeatures } from "@/config/features.config";
 import { runtimeConfigManager } from "@config/runtime.config";
@@ -67,6 +71,11 @@ export interface UseHomeScreenResult {
   applyStyleUpdate: () => void;
   /** Closes the dialog without applying the style. */
   dismissStyleUpdateDialog: () => void;
+  /**
+   * Bumps on every BLE found, lost, or param read so the home device list
+   * re-renders cards immediately.
+   */
+  bleDiscoveryRefresh: number;
 }
 
 /**
@@ -103,6 +112,7 @@ export function useHomeScreen(): UseHomeScreenResult {
     defaultTabs[0] ?? { label: "", id: ALL_DEVICES_TAB_ID }
   );
   const [tooltipVisible, setTooltipVisible] = useState(false);
+  const [bleDiscoveryRefresh, setBleDiscoveryRefresh] = useState(0);
   const [tooltipPosition, setTooltipPosition] = useState({ x: 0, y: 0 });
 
   const homeList = unifiedGroupStore.groupsList;
@@ -132,6 +142,14 @@ export function useHomeScreen(): UseHomeScreenResult {
         ? rooms.find((r) => r.id === activeRoom.id)
         : undefined,
     [activeRoom.id, rooms]
+  );
+
+  useEffect(
+    () =>
+      onBleDiscoveryHomeRefresh(() => {
+        setBleDiscoveryRefresh((revision) => revision + 1);
+      }),
+    [],
   );
 
   const filteredRoomDevices = useMemo(() => {
@@ -165,8 +183,7 @@ export function useHomeScreen(): UseHomeScreenResult {
         setIsLoading(false);
       }
 
-      startNodeLocalDiscovery(store);
-      startMatterLocalDiscovery(store);
+      startAllDiscovery(store);
       void syncHomeWithNodes()
         .catch((error: unknown) => {
           console.error("Failed to initialize home:", error);
@@ -247,9 +264,10 @@ export function useHomeScreen(): UseHomeScreenResult {
       // Only recover on subsequent focuses (e.g. after delete). First focus
       // relies on initializeHome's sync to establish selection.
       if (alreadyInitialized) {
+        startBleDiscovery(store);
         void recoverStaleHomeSelection();
       }
-    }, [recoverStaleHomeSelection])
+    }, [recoverStaleHomeSelection, store])
   );
 
   // Retry init when the store becomes ready while Home is already focused.
@@ -296,8 +314,7 @@ export function useHomeScreen(): UseHomeScreenResult {
     setRefreshing(true);
     try {
       const syncPromise = syncHomeWithNodes({ force: true });
-      startNodeLocalDiscovery(store);
-      startMatterLocalDiscovery(store);
+      startAllDiscovery(store);
 
       const brandUrl = runtimeConfigManager.config?.brandUrl;
       const stylePromise = brandUrl
@@ -337,8 +354,7 @@ export function useHomeScreen(): UseHomeScreenResult {
         await unifiedUser?.setCurrentHome?.(home);
         // One node_details call for this home; cached nodes show at once.
         await loadHomeNodes(home, store);
-        startNodeLocalDiscovery(store);
-        startMatterLocalDiscovery(store);
+        startAllDiscovery(store);
         setTooltipVisible(false);
       }
     },
@@ -445,5 +461,6 @@ export function useHomeScreen(): UseHomeScreenResult {
     showStyleUpdateDialog,
     applyStyleUpdate,
     dismissStyleUpdateDialog,
+    bleDiscoveryRefresh,
   };
 }

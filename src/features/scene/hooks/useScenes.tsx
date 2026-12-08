@@ -14,12 +14,38 @@ import { useToast } from "@shared/hooks/useToast";
 import { useScene } from "@context/scenes.context";
 import { useWindowDimensions } from "react-native";
 import { ESPCDFScene } from "@store";
-import { SUCESS } from "@shared/utils/constants";
 import { filterScenes } from "@features/scene/utils/sceneHelper";
 import { getSceneCardDimensions } from "@shared/utils/common";
+import {
+  getEntryStatusLabel,
+  getNodeReachability,
+  summarizeNodeResults,
+} from "@shared/utils/device";
 import type { SceneAction, SceneLoadingState } from "@src/types/global";
 import { Play, Edit, Trash2 } from "lucide-react-native";
 import { tokens } from "@shared/theme/tokens";
+
+/** Home whose scenes the store holds; the store is cleared only on a home change. */
+let lastLoadedHomeId: string | undefined;
+
+/**
+ * Removes store scenes that are not in the latest fetch.
+ * @param sceneStore - CDF scene store
+ * @param fetched - Scenes returned by `getScenes()`
+ */
+const removeStaleScenes = (
+  sceneStore: { sceneList: ESPCDFScene[]; deleteScenes: (ids: string[]) => void },
+  fetched: ESPCDFScene[] | undefined,
+) => {
+  if (!Array.isArray(fetched)) return;
+  const fetchedIds = new Set(fetched.map((scene) => scene.id));
+  const staleIds = sceneStore.sceneList
+    .map((scene) => scene.id)
+    .filter((id) => !fetchedIds.has(id));
+  if (staleIds.length > 0) {
+    sceneStore.deleteScenes(staleIds);
+  }
+};
 
 /**
  * Hook for managing scenes screen business logic
@@ -55,6 +81,7 @@ export const useScenes = (): {
     destructive?: boolean;
   }[];
   getConnectionWarning: string | undefined;
+  statusLabels: Record<string, string | undefined>;
   loadScenes: () => Promise<void>;
   refreshScenes: () => Promise<void>;
   handleAddScene: () => void;
@@ -106,7 +133,8 @@ export const useScenes = (): {
 
   /**
    * Loads scenes for initial / focus fetch (shows full-screen loader).
-   * Clears the store first so UI does not briefly show stale items.
+   * Clears the store only when the home changes.
+   * Removes scenes that the fetch no longer returns.
    * Stable callback (no deps) to avoid useFocusEffect recursion.
    */
   const loadScenes = useCallback(async () => {
@@ -114,11 +142,16 @@ export const useScenes = (): {
     isFetchingRef.current = true;
     try {
       setIsLoading(true);
-      sceneStore.clear();
+      const currentHomeId = store.groupStore?.currentHomeId ?? undefined;
+      if (currentHomeId !== lastLoadedHomeId) {
+        sceneStore.clear();
+      }
 
       const currentHome = store.getCurrentHome();
       if (currentHome && currentHome.operations.getScenes) {
-        await currentHome.getScenes();
+        const fetched = await currentHome.getScenes();
+        removeStaleScenes(sceneStore, fetched);
+        lastLoadedHomeId = currentHomeId;
       }
     } catch (error) {
       console.error("Error fetching scenes:", error);
@@ -143,7 +176,8 @@ export const useScenes = (): {
       setIsRefreshing(true);
       const currentHome = store.getCurrentHome();
       if (currentHome && currentHome.operations.getScenes) {
-        await currentHome.getScenes();
+        const fetched = await currentHome.getScenes();
+        removeStaleScenes(sceneStore, fetched);
       }
     } catch (error) {
       console.error("Error refreshing scenes:", error);
@@ -233,10 +267,22 @@ export const useScenes = (): {
       switch (action) {
         case "activate": {
           const resp = (await selectedScene.activate()) as any;
-          if (resp && resp.some((resp: any) => resp.status !== SUCESS)) {
-            toast.showError(t("scene.scenes.someDevicesFailedTrigger"));
-          } else {
+          const summary = summarizeNodeResults(resp, selectedScene.nodes);
+          if (summary.failedIds.length === 0) {
             toast.showSuccess(t("scene.scenes.sceneTriggeredSuccessfully"));
+          } else if (summary.succeededIds.length > 0) {
+            toast.showWarning(
+              t("device.status.ranOnCouldNotReach", {
+                succeeded: summary.succeededNames.join(", "),
+                failed: summary.failedNames.join(", "),
+              }),
+            );
+          } else {
+            toast.showError(
+              t("device.status.couldNotReach", {
+                failed: summary.failedNames.join(", "),
+              }),
+            );
           }
           break;
         }
@@ -249,10 +295,25 @@ export const useScenes = (): {
         }
         case "delete": {
           const resp = (await selectedScene.remove()) as any;
-          if (resp && resp.some((resp: any) => resp.status !== SUCESS)) {
-            toast.showError(t("scene.scenes.someDevicesFailedDelete"));
-          } else {
+          const summary = summarizeNodeResults(resp, selectedScene.nodes);
+          if (summary.failedIds.length === 0) {
             toast.showSuccess(t("scene.scenes.sceneDeletedSuccessfully"));
+          } else if (summary.succeededIds.length > 0) {
+            toast.showWarning(
+              summary.failedIds.length === 1
+                ? t("device.status.deletedButOutOfRange", {
+                    failed: summary.failedNames.join(", "),
+                  })
+                : t("device.status.deletedButOutOfRangeMany", {
+                    failed: summary.failedNames.join(", "),
+                  }),
+            );
+          } else {
+            toast.showError(
+              t("device.status.couldNotReach", {
+                failed: summary.failedNames.join(", "),
+              }),
+            );
           }
           break;
         }
@@ -351,10 +412,19 @@ export const useScenes = (): {
   const filteredScenes = useObserver(() => {
     // Access sceneStore.sceneList inside useObserver to track MobX observable changes
     const scenes = sceneStore.sceneList;
-    return filterScenes(scenes, favoriteSceneIds);
+    const statusLabels: Record<string, string | undefined> = {};
+    scenes.forEach((scene) => {
+      statusLabels[scene.id] = getEntryStatusLabel(
+        scene.nodes,
+        t,
+        scene.outOfSyncMeta,
+      );
+    });
+    return { ...filterScenes(scenes, favoriteSceneIds), statusLabels };
   });
   const favoriteScenes = filteredScenes.favoriteScenes;
   const allScenes = filteredScenes.allScenes;
+  const statusLabels = filteredScenes.statusLabels;
 
   /**
    * Calculates scene card dimensions based on screen width
@@ -382,10 +452,13 @@ export const useScenes = (): {
   const getConnectionWarning = useMemo(() => {
     if (
       selectedScene &&
-      selectedScene.nodes.some(
-        (node: string) =>
-          !nodeStore.nodesByIDMap[node]?.connectivityStatus?.isConnected,
-      )
+      selectedScene.nodes.some((node: string) => {
+        const live = nodeStore.nodesByIDMap[node];
+        if (!live) {
+          return true;
+        }
+        return !getNodeReachability(live).reachable;
+      })
     ) {
       return t("scene.scenes.someDevicesNotConnected");
     }
@@ -410,6 +483,7 @@ export const useScenes = (): {
     sceneCardDimensions,
     getSceneMenuOptions,
     getConnectionWarning,
+    statusLabels,
 
     // Handlers
     loadScenes,
