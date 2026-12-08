@@ -47,6 +47,7 @@ export const ScheduleDeviceSelectionScreen = observer(() => {
     handleDeviceDelete,
     isDeviceDisabled,
     getDeviceActionValues,
+    isDeviceOnline,
   } = useDeviceSelection("schedule");
 
   return (
@@ -82,6 +83,7 @@ export const ScheduleDeviceSelectionScreen = observer(() => {
                   onDeviceSelect={handleDeviceSelect}
                   onDeviceDelete={handleDeviceDelete}
                   treatOfflineAsOnline={allowOfflineForSchedule}
+                  isOnline={isDeviceOnline(device)}
                   qaId="schedule_device_selection_item"
                 />
               )}

@@ -11,6 +11,8 @@ import {
   forgetHomeShownWithoutSaving,
 } from "../homeToShow";
 
+jest.mock("@shared/utils/constants", () => ({ USER_PERMISSION: "user" }));
+
 const homes = [{ id: "home" }, { id: "cabin" }, { id: "studio" }] as ESPCDFGroup[];
 const saved = (id: string) => ({ lastSelectedHomeId: { value: id } });
 

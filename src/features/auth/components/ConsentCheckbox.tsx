@@ -11,7 +11,7 @@ import { Typo } from "@shared/components";
 import { tokens } from "@shared/theme/tokens";
 import { testProps } from "@shared/utils/testProps";
 import { getTermsOfUseLink, getPrivacyPolicyLink } from "@shared/utils/legalLinks";
-import * as WebBrowser from "expo-web-browser";
+import { openUrl } from "@shared/utils/common";
 
 interface ConsentCheckboxProps {
   checked: boolean;
@@ -35,21 +35,9 @@ export function ConsentCheckbox({
 }: ConsentCheckboxProps) {
   const { i18n } = useTranslation();
 
-  const showTerms = async () => {
-    try {
-      await WebBrowser.openBrowserAsync(getTermsOfUseLink(i18n.language));
-    } catch (error) {
-      console.error("Failed to open Terms of Use:", error);
-    }
-  };
+  const showTerms = () => openUrl(getTermsOfUseLink(i18n.language));
 
-  const showPrivacy = async () => {
-    try {
-      await WebBrowser.openBrowserAsync(getPrivacyPolicyLink(i18n.language));
-    } catch (error) {
-      console.error("Failed to open Privacy Policy:", error);
-    }
-  };
+  const showPrivacy = () => openUrl(getPrivacyPolicyLink(i18n.language));
 
   return (
     <View {...testProps("view_consent")} style={styles.consentContainer}>

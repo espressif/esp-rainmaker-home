@@ -8,6 +8,7 @@ import type { ESPCDFUser, GroupStoreCallbacks } from "@store";
 import { HomeSyncGivenUpError } from "@shared/utils/homeSyncTracker";
 import { syncHomeWithNodes } from "../groupSync";
 
+jest.mock("@shared/utils/constants", () => ({ USER_PERMISSION: "user" }));
 jest.mock("@store", () => ({
   ESPCDF: { instance: null },
   getValidHomes: (groups: unknown[]) => groups,

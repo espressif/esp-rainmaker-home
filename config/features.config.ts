@@ -48,6 +48,7 @@ export type FeatureKey =
   | 'automations'
   | 'automationRetrigger'
   | 'localControl'
+  | 'bleControl'
   | 'notifications'
   | 'groupSharing'
   | 'subGroupSharing'
@@ -67,7 +68,8 @@ export type FeatureKey =
   | 'hybridMatterAutomation'
   | 'offlineDeviceSchedules'
   | 'onNetworkDiscoveryViaLocalControl'
-  | 'timezoneLiveVerify';
+  | 'timezoneLiveVerify'
+  | 'bleOnlyProvisioning';
 
 /**
  * Maps each FeatureKey to its corresponding key in the features block
@@ -79,6 +81,7 @@ const ENV_KEY_MAP: Record<FeatureKey, string> = {
   automations:            'enableAutomations',
   automationRetrigger:    'enableAutomationRetrigger',
   localControl:           'enableLocalControl',
+  bleControl:             'enableBleControl',
   notifications:          'enableNotifications',
   groupSharing:           'enableGroupSharing',
   subGroupSharing:        'enableSubGroupSharing',
@@ -103,6 +106,7 @@ const ENV_KEY_MAP: Record<FeatureKey, string> = {
   offlineDeviceSchedules: 'enableOfflineDeviceSchedules',
   onNetworkDiscoveryViaLocalControl: 'enableOnNetworkDiscoveryViaLocalControl',
   timezoneLiveVerify:     'enableTimezoneLiveVerify',
+  bleOnlyProvisioning:    'enableBleOnlyProvisioning',
 };
 
 /**
@@ -175,6 +179,8 @@ export function getFeatures(): Record<FeatureKey, boolean> {
     // protocomm transports the web adaptors don't implement; keep it off
     // regardless of ENABLE_LOCAL_CONTROL so the client always goes cloud.
     if (key === 'localControl' && Platform.OS === PLATFORM_WEB) return false;
+    // BLE control needs the native BLE modules; web has none.
+    if (key === 'bleControl' && Platform.OS === PLATFORM_WEB) return false;
     // Level 2: region availability (data-driven, from .env.global.example / .env.cn.example)
     if (regionFeatures[ENV_KEY_MAP[key]] === false) return false;
     // Level 1: binary .env switch — can only disable
@@ -188,6 +194,7 @@ export function getFeatures(): Record<FeatureKey, boolean> {
     automations:            resolve('automations'),
     automationRetrigger:    resolve('automationRetrigger'),
     localControl:           resolve('localControl'),
+    bleControl:             resolve('bleControl'),
     notifications:          resolve('notifications'),
     groupSharing:           resolve('groupSharing'),
     subGroupSharing:        resolve('subGroupSharing'),
@@ -208,6 +215,7 @@ export function getFeatures(): Record<FeatureKey, boolean> {
     offlineDeviceSchedules: resolve('offlineDeviceSchedules'),
     onNetworkDiscoveryViaLocalControl: resolve('onNetworkDiscoveryViaLocalControl'),
     timezoneLiveVerify:     resolve('timezoneLiveVerify'),
+    bleOnlyProvisioning:    resolve('bleControl') && resolve('bleOnlyProvisioning'),
   };
 }
 

@@ -16,7 +16,6 @@ import {
 } from "react-native";
 import { useTranslation } from "react-i18next";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import * as WebBrowser from "expo-web-browser";
 
 // Icons
 import { X } from "lucide-react-native";
@@ -34,6 +33,7 @@ import { DEFAULT_ANONYMOUS_NICKNAME } from "@features/agent/utils/constants";
 import { useCDF } from "@shared/hooks/useCDF";
 import { useToast } from "@shared/hooks/useToast";
 import { getTermsOfUseLink, getPrivacyPolicyLink } from "@shared/utils/legalLinks";
+import { openUrl } from "@shared/utils/common";
 import { agentTermsBottomSheetStyles } from "@shared/theme";
 import { tokens } from "@shared/theme/tokens";
 import type { AgentTermsBottomSheetProps } from "@src/types/global";
@@ -114,24 +114,12 @@ const AgentTermsBottomSheet: React.FC<AgentTermsBottomSheetProps> = ({
   /**
    * Opens the Terms of Use link in a web browser
    */
-  const showTerms = async () => {
-    try {
-      await WebBrowser.openBrowserAsync(getTermsOfUseLink(i18n.language));
-    } catch (error) {
-      console.error("Failed to open Terms of Use:", error);
-    }
-  };
+  const showTerms = () => openUrl(getTermsOfUseLink(i18n.language));
 
   /**
    * Opens the Privacy Policy link in a web browser
    */
-  const showPrivacy = async () => {
-    try {
-      await WebBrowser.openBrowserAsync(getPrivacyPolicyLink(i18n.language));
-    } catch (error) {
-      console.error("Failed to open Privacy Policy:", error);
-    }
-  };
+  const showPrivacy = () => openUrl(getPrivacyPolicyLink(i18n.language));
 
   /**
    * Handles continue button press - saves nickname and terms acceptance

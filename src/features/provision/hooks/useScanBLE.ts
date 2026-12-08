@@ -13,6 +13,8 @@ import { useCDF } from "@shared/hooks/useCDF";
 import { useToast } from "@shared/hooks/useToast";
 import { useDevicePermissions } from "./useDevicePermissions";
 import { parseRMakerCapabilities } from "@features/provision/utils/rmakerCapabilities";
+import { navigateToWifiProvision } from "@features/provision/utils/provisionNavigation";
+import { useSkipWifiProvisioningOffer } from "@features/provision/hooks/useSkipWifiProvisioningOffer";
 import { getAgentTermsAccepted } from "@features/agent/utils/storage";
 import { getScanErrorType } from "@features/provision/utils/scanBLEHelper";
 import {
@@ -20,16 +22,19 @@ import {
   isAIAgentFromAdvertisement,
 } from "@shared/utils/device";
 import { DEFAULT_PROVISION_DEVICE_PREFIX } from "@features/provision/constants";
-import type { UseScanBLEReturn } from "./useScanBLE.types";
+import type { UseScanBLENativeReturn } from "./useScanBLE.types";
 
-export type { UseScanBLEReturn } from "./useScanBLE.types";
+export type {
+  UseScanBLEReturn,
+  UseScanBLENativeReturn,
+} from "./useScanBLE.types";
 
 /**
  * Custom hook for ScanBLE component business logic (native).
  * Web builds resolve `useScanBLE.web.ts` via Metro platform extensions.
  * @returns Scan BLE state and handlers for native provisioning
  */
-export const useScanBLE = (): UseScanBLEReturn => {
+export const useScanBLE = (): UseScanBLENativeReturn => {
   const toast = useToast();
   const { store } = useCDF();
   const router = useRouter();
@@ -43,6 +48,7 @@ export const useScanBLE = (): UseScanBLEReturn => {
     checkPermissions,
     requestPermissions,
   } = useDevicePermissions();
+  const { offerIfSupported, skipWifiDialogProps } = useSkipWifiProvisioningOffer();
 
   // State
   const [devicePrefix] = useState<string>(DEFAULT_PROVISION_DEVICE_PREFIX);
@@ -283,9 +289,7 @@ export const useScanBLE = (): UseScanBLEReturn => {
         return;
       }
 
-      router.push({
-        pathname: "/(provision)/Wifi",
-      });
+      await offerIfSupported(device, undefined, () => navigateToWifiProvision(router));
     } catch (error) {
       console.error("BLE connection error:", error);
       toast.showError(t("device.errors.connectionFailed"));
@@ -299,7 +303,7 @@ export const useScanBLE = (): UseScanBLEReturn => {
         return newState;
       });
     }
-  }, [connectingDevice, user, toast, t, router, store]);
+  }, [connectingDevice, user, toast, t, router, store, offerIfSupported]);
 
   /**
    * Handle agent terms completion
@@ -342,5 +346,6 @@ export const useScanBLE = (): UseScanBLEReturn => {
     handleBleDeviceConnect,
     handleAgentTermsComplete,
     handleAgentTermsClose,
+    skipWifiDialogProps,
   };
 };

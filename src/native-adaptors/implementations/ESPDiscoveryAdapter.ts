@@ -247,10 +247,11 @@ export const EspLocalDiscoveryAdapter: ESPLocalDiscoveryAdapterInterface & {
   stopDiscoveryForType: async (serviceType: string): Promise<void> => {
     try {
       const key = normalizedServiceTypeKey(serviceType);
+      const startedAs = registeredServiceTypes.get(key) ?? serviceType;
       registeredServiceTypes.delete(key);
       serviceTypeRefCounts.delete(key);
       if (typeof ESPDiscoveryModule?.stopDiscoveryForType === "function") {
-        ESPDiscoveryModule.stopDiscoveryForType(serviceType);
+        ESPDiscoveryModule.stopDiscoveryForType(startedAs);
       } else {
         // Older native build without per-type stop — fall back to global stop.
         registeredServiceTypes.clear();

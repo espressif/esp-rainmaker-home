@@ -20,6 +20,7 @@ import {
   ScreenWrapper,
   Header,
   UnsavedChangesDialog,
+  ConfirmationDialog,
 } from "@shared/components";
 import {
   ScheduleTime,
@@ -66,6 +67,10 @@ export function CreateScheduleScreen() {
     isDiscardDialogOpen,
     confirmDiscard,
     cancelDiscard,
+    isOutOfRangeDialogOpen,
+    outOfRangeNames,
+    confirmOutOfRange,
+    cancelOutOfRange,
     handleSave,
     handleDelete,
     handleAddDeviceAction,
@@ -165,6 +170,18 @@ export function CreateScheduleScreen() {
         onDiscard={confirmDiscard}
         onKeepEditing={cancelDiscard}
         qaId="create_schedule_unsaved_changes"
+      />
+
+      <ConfirmationDialog
+        open={isOutOfRangeDialogOpen}
+        description={t("device.status.outOfRangeSaveAnyway", {
+          devices: outOfRangeNames.join(", "),
+        })}
+        confirmText={t("layout.shared.save")}
+        cancelText={t("layout.shared.cancel")}
+        onConfirm={confirmOutOfRange}
+        onCancel={cancelOutOfRange}
+        qaId="create_schedule_out_of_range"
       />
       
       {/* Relative Time Picker Modal */}

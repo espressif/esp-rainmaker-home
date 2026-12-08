@@ -17,6 +17,7 @@ interface SchedulesListProps {
   refreshing: boolean;
   isEditing: boolean;
   scheduleLoadingStates: Record<string, string>;
+  statusLabels: Record<string, string | undefined>;
   onRefresh: () => void;
   onScheduleAction: (schedule: ESPCDFSchedule, action: string) => void;
 }
@@ -32,6 +33,7 @@ export const SchedulesList = ({
   refreshing,
   isEditing,
   scheduleLoadingStates,
+  statusLabels,
   onRefresh,
   onScheduleAction,
 }: SchedulesListProps) => {
@@ -59,9 +61,10 @@ export const SchedulesList = ({
           scheduleLoadingStates[schedule.id] === "enable" ||
           scheduleLoadingStates[schedule.id] === "disable"
         }
+        statusLabel={statusLabels[schedule.id]}
       />
     ),
-    [isEditing, onScheduleAction, scheduleLoadingStates],
+    [isEditing, onScheduleAction, scheduleLoadingStates, statusLabels],
   );
 
   /**
@@ -79,6 +82,7 @@ export const SchedulesList = ({
       <FlatList
         {...testProps("scroll_schedules")}
         data={schedules}
+        extraData={statusLabels}
         keyExtractor={keyExtractor}
         renderItem={renderItem}
         style={globalStyles.schedulesScrollView}

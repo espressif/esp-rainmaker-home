@@ -24,8 +24,7 @@ import {
 import { getFeatures } from "@config/features.config";
 import { ESPCDF } from "@store";
 import type { SyncHomeWithNodes } from "@context/store.context";
-import { startNodeLocalDiscovery } from "@features/group/utils/localDiscovery";
-import { startMatterLocalDiscovery } from "@features/matter/utils/matterLocalDiscovery";
+import { startAllDiscovery } from "@features/group/utils/startAllDiscovery";
 
 type AppRouter = ReturnType<typeof useRouter>;
 
@@ -146,8 +145,7 @@ export async function executePostLoginPipeline(
         await initUserCustomData();
         await syncHomeWithNodes({ force: forceHomeSync });
         try {
-          startNodeLocalDiscovery(store);
-          startMatterLocalDiscovery(store);
+          startAllDiscovery(store);
         } catch (error) {
           console.warn(
             "[Post-Login] startLocalDiscovery failed (non-blocking):",

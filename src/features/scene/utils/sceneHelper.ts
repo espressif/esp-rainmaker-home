@@ -4,17 +4,27 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { SUCESS } from "@shared/utils/constants";
 import {
+  ESPCDF,
   ESPCDFScene,
   ESPCDFSceneCreateInput,
   ESPCDFSceneEditInput,
   ESPCDFDevice,
-  ESPCDFDeviceParam
+  ESPCDFDeviceParam,
+  ESPCDFNode,
 } from "@store";
 import { sortByConnectivity } from "@shared/utils/eventDeviceSelection";
 import { defaultWritableParamValue } from "@shared/utils/paramUtils";
 import type { DeviceSelectionData } from "@src/types/global";
+import {
+  getNodeReachability,
+  summarizeNodeResults,
+} from "@shared/utils/device";
+
+/**
+ * Per-node outcome of a scene write
+ */
+export type NodeResultSummary = ReturnType<typeof summarizeNodeResults>;
 
 /**
  * Scene data structure for validation and operations
@@ -98,13 +108,13 @@ export const validate = (sceneData: SceneData): ValidationResult => {
  * Creates a new scene using group-based creation
  * @param sceneData - The scene data to create
  * @param currentHome - The current home group entity
- * @param onSuccess - Callback function called on successful creation (handles UI logic)
- * @param onError - Callback function called on error (handles UI logic)
+ * @param onSuccess - Callback function called when at least one node confirms (handles UI logic)
+ * @param onError - Callback function called on error, or with the summary when no node confirms
  */
 export const create = async (
   sceneData: SceneData,
   currentHome: any,
-  onSuccess: (scene: ESPCDFScene) => void,
+  onSuccess: (scene: ESPCDFScene, summary: NodeResultSummary) => void,
   onError: (error: any) => void
 ): Promise<void> => {
   try {
@@ -132,8 +142,15 @@ export const create = async (
 
     const scene = await currentHome.createScene(createInput);
     if (scene) {
-      await scene.add();
-      onSuccess(scene);
+      const resp = await scene.add();
+      const summary = summarizeNodeResults(resp, sceneData.nodes);
+      if (summary.succeededIds.length === 0) {
+        // Removes only the local entity: a node that applied the scene but timed out keeps it, and the next fetch shows it again.
+        ESPCDF.instance?.sceneStore?.deleteScenes([scene.id]);
+        onError(summary);
+        return;
+      }
+      onSuccess(scene, summary);
     } else {
       onError(new Error("Failed to create scene"));
     }
@@ -148,14 +165,14 @@ export const create = async (
  * @param sceneId - The ID of the scene to update
  * @param sceneData - The updated scene data
  * @param sceneEntity - The scene entity from sceneStore
- * @param onSuccess - Callback function called on successful update (handles UI logic)
- * @param onError - Callback function called on error (handles UI logic)
+ * @param onSuccess - Callback function called when at least one node confirms (handles UI logic)
+ * @param onError - Callback function called on error, or with the summary when no node confirms
  */
 export const update = async (
   sceneId: string,
   sceneData: SceneData,
   sceneEntity: any,
-  onSuccess: () => void,
+  onSuccess: (summary: NodeResultSummary) => void,
   onError: (error: any) => void
 ): Promise<void> => {
   try {
@@ -179,14 +196,20 @@ export const update = async (
       actions: sceneData.actions,
     };
 
+    // Target nodes before the edit changes them
+    const targetIds = Object.keys({
+      ...sceneData.actions,
+      ...sceneEntity.actions,
+    });
+
     // Update scene using entity's edit method
     const resp = (await sceneEntity.edit(editInput)) as any;
 
-    // Check response status
-    if (resp && resp.some((resp: any) => resp.status !== SUCESS)) {
-      onError(new Error("Some devices failed to update"));
+    const summary = summarizeNodeResults(resp, targetIds);
+    if (summary.succeededIds.length === 0) {
+      onError(summary);
     } else {
-      onSuccess();
+      onSuccess(summary);
     }
   } catch (error: any) {
     console.error("[SCENE_HELPER] Error updating scene:", error);
@@ -198,13 +221,13 @@ export const update = async (
  * Deletes an existing scene
  * @param sceneId - The ID of the scene to delete
  * @param sceneEntity - The scene entity from sceneStore
- * @param onSuccess - Callback function called on successful deletion (handles UI logic)
- * @param onError - Callback function called on error (handles UI logic)
+ * @param onSuccess - Callback function called when at least one node confirms (handles UI logic)
+ * @param onError - Callback function called on error, or with the summary when no node confirms
  */
 export const deleteScene = async (
   sceneId: string,
   sceneEntity: any,
-  onSuccess: () => void,
+  onSuccess: (summary: NodeResultSummary) => void,
   onError: (error: any) => void
 ): Promise<void> => {
   try {
@@ -217,12 +240,12 @@ export const deleteScene = async (
     // Delete scene using entity's remove method
     const resp = (await sceneEntity.remove()) as any;
 
-    // Check response status
-    if (resp && resp.some((resp: any) => resp.status !== SUCESS)) {
-      onError(new Error("Some devices failed to delete"));
-    } else {
-      onSuccess();
+    const summary = summarizeNodeResults(resp, sceneEntity.nodes);
+    if (summary.succeededIds.length === 0) {
+      onError(summary);
+      return;
     }
+    onSuccess(summary);
   } catch (error: any) {
     console.error("[SCENE_HELPER] Error deleting scene:", error);
     onError(error);
@@ -257,9 +280,13 @@ export const getConnectionWarning = (
   warningMessageKey?: string
 ): string => {
   if (
-    nodes.some(
-      (node) => !nodesByIDMap[node.id]?.connectivityStatus?.isConnected
-    )
+    nodes.some((node) => {
+      const mapped = nodesByIDMap[node.id];
+      if (!mapped) {
+        return true;
+      }
+      return !getNodeReachability(mapped as ESPCDFNode).reachable;
+    })
   ) {
     return warningMessageKey || "Some devices are not connected";
   }

@@ -9,10 +9,8 @@ import { useRouter } from "expo-router";
 import { useCDF } from "@shared/hooks/useCDF";
 import { useScene } from "@context/scenes.context";
 import { useSchedule } from "@context/schedules.context";
-import {
-  sortDevicesByConnectivity,
-  getDeviceActions,
-} from "@features/scene/utils/sceneHelper";
+import { getDeviceActions } from "@features/scene/utils/sceneHelper";
+import { sortByConnectivity } from "@shared/utils/eventDeviceSelection";
 import type {
   DeviceSelectionData,
   ScheduleDeviceSelectionData,
@@ -24,6 +22,11 @@ import {
 } from "@shared/utils/constants";
 import { getFeatures } from "@config/features.config";
 import { getDeviceDisplayName } from "@shared/utils/deviceDisplayName";
+import { isRmneoStackSdkId } from "@config/sdk.identifiers";
+import { parseBridgedChildParentNodeId } from "@shared/utils/matterLocalReachability";
+import { mqttTransportUiState } from "@shared/state/mqttTransportUiState";
+import { networkConnectivityState } from "@shared/state/networkConnectivityUiState";
+import { getDeviceReachability } from "@shared/utils/device";
 
 export type DeviceServiceType =
   | typeof ESPRM_SCENES_SERVICE
@@ -46,6 +49,8 @@ export const useDeviceSelection = (
   const scheduleContext = useSchedule();
 
   const context = identifier === "scene" ? sceneContext : scheduleContext;
+  const activeAdaptorIdentifier = store.getActiveAdaptorIdentifier();
+  const isClassicStack = !isRmneoStackSdkId(activeAdaptorIdentifier);
   const allowOfflineForSchedule =
     identifier === "schedule" && getFeatures().offlineDeviceSchedules;
   const serviceType =
@@ -71,6 +76,12 @@ export const useDeviceSelection = (
     }[]
   >([]);
 
+  // MobX: live discovery / MQTT / phone internet so Classic BLE eligibility updates.
+  void mqttTransportUiState.connected;
+  void networkConnectivityState.isConnectedToNetwork;
+  const registeredTransports = store.subscriptionStore.registeredTransports;
+  void store.nodeStore.nodesByIDMap;
+
   // Fetch support nodes with devices from home based on service type
   useEffect(() => {
     const home = store.getCurrentHome();
@@ -81,12 +92,12 @@ export const useDeviceSelection = (
       try {
         if (serviceType === ESPRM_SCENES_SERVICE) {
           if (!home.getSceneCapableDevices) return;
-          const deviceData = await home.getSceneCapableDevices();
-          setDeviceData(deviceData);
+          const nextDeviceData = await home.getSceneCapableDevices();
+          setDeviceData(nextDeviceData);
         } else if (serviceType === ESPRM_SCHEDULES_SERVICE) {
           if (!home.getScheduleCapableDevices) return;
-          const deviceData = await home.getScheduleCapableDevices();
-          setDeviceData(deviceData);
+          const nextDeviceData = await home.getScheduleCapableDevices();
+          setDeviceData(nextDeviceData);
         }
       } catch (error) {
         console.error(`Error fetching ${serviceType} support nodes:`, error);
@@ -97,12 +108,41 @@ export const useDeviceSelection = (
     fetchDevices();
   }, [store, serviceType]);
 
+  const getLiveReachability = (node: ESPCDFNode) => {
+    const live = store.nodeStore.nodesByIDMap[node.id] ?? node;
+    const parentNodeId = parseBridgedChildParentNodeId(live.id);
+    return getDeviceReachability(
+      live,
+      registeredTransports[live.id],
+      parentNodeId ? registeredTransports[parentNodeId] : undefined,
+    );
+  };
+
+  const isNodeReachableForSelection = (node: ESPCDFNode) => {
+    if (allowOfflineForSchedule) {
+      return true;
+    }
+    if (isClassicStack) {
+      return getLiveReachability(node).reachable;
+    }
+    return node.connectivityStatus?.isConnected || false;
+  };
+
   /**
    * Builds device selection data from support nodes
-   * Adds isSelected state based on current context (scene or schedule)
+   * Adds isSelected state based on current context (scene or schedule).
+   * Not memoized: reachability reads MobX state (transports, MQTT, phone
+   * network) during render, so the observer must re-run it on every render.
    */
-  const devices = useMemo(() => {
+  const devices = (() => {
     if (!deviceData.length) return [];
+
+    const isOnline = (node: ESPCDFNode) => {
+      if (isClassicStack) {
+        return getLiveReachability(node).reachable;
+      }
+      return node.connectivityStatus?.isConnected ?? false;
+    };
 
     // Add isSelected state to each device
     if (identifier === "schedule") {
@@ -114,9 +154,7 @@ export const useDeviceSelection = (
           isMaxScheduleReached: item.isMaxSceneReached,
         }),
       );
-      return sortDevicesByConnectivity(
-        allDevices as unknown as DeviceSelectionData[],
-      ) as unknown as ScheduleDeviceSelectionData[];
+      return sortByConnectivity(allDevices, (item) => isOnline(item.node));
     } else {
       const allDevices: DeviceSelectionData[] = deviceData.map((item) => ({
         node: item.node,
@@ -124,9 +162,9 @@ export const useDeviceSelection = (
         isSelected: checkActionExists(item.node.id, item.device.name).exist,
         isMaxSceneReached: item.isMaxSceneReached,
       }));
-      return sortDevicesByConnectivity(allDevices);
+      return sortByConnectivity(allDevices, (item) => isOnline(item.node));
     }
-  }, [deviceData, checkActionExists, identifier]);
+  })();
 
   /**
    * Filtered list of selected devices
@@ -149,7 +187,7 @@ export const useDeviceSelection = (
   const handleDeviceSelect = (
     device: DeviceSelectionData | ScheduleDeviceSelectionData,
   ) => {
-    if (!allowOfflineForSchedule && !device.node.connectivityStatus?.isConnected) {
+    if (!isNodeReachableForSelection(device.node)) {
       return;
     }
 
@@ -224,18 +262,18 @@ export const useDeviceSelection = (
   const isDeviceDisabled = (
     device: DeviceSelectionData | ScheduleDeviceSelectionData,
   ): boolean => {
-    const isDeviceOnline = device.node.connectivityStatus?.isConnected || false;
+    const isDeviceOnline = isNodeReachableForSelection(device.node);
     const maxReached =
       identifier === "schedule"
         ? (device as ScheduleDeviceSelectionData).isMaxScheduleReached
         : (device as DeviceSelectionData).isMaxSceneReached;
-    return checkDeviceDisabled(
+    const baseDisabled = checkDeviceDisabled(
       device.node.id,
       null,
-      allowOfflineForSchedule ? true : isDeviceOnline,
+      isDeviceOnline,
       maxReached,
-    )
-      .isDisabled;
+    ).isDisabled;
+    return baseDisabled;
   };
 
   /**
@@ -243,7 +281,15 @@ export const useDeviceSelection = (
    * @param device - Device to check
    * @returns Whether device is online
    */
-  const isDeviceOnline = (device: DeviceSelectionData): boolean => {
+  const isDeviceOnline = (
+    device: DeviceSelectionData | ScheduleDeviceSelectionData,
+  ): boolean => {
+    if (allowOfflineForSchedule) {
+      return true;
+    }
+    if (isClassicStack) {
+      return getLiveReachability(device.node).reachable;
+    }
     return device.node.connectivityStatus?.isConnected || false;
   };
 

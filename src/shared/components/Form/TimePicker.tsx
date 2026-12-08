@@ -64,6 +64,10 @@ const TimePicker: React.FC<TimePickerProps> = ({
 
   useEffect(() => {
     if (visible) {
+      // Sync the selection with the current props; a wheel at offset 0 fires no onScroll.
+      setSelectedHour(initialHour);
+      setSelectedMinute(initialMinute);
+      setSelectedPeriod(initialPeriod);
       // Scroll to initial positions
       setTimeout(() => {
         hourScrollRef.current?.scrollTo({

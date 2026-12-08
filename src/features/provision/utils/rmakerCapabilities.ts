@@ -24,7 +24,7 @@ export interface RMakerCapabilities {
   rawCapabilities: string[];
 }
 
-const RMAKER_CAP = {
+export const RMAKER_CAP = {
   CLAIM: "claim",
   CAMERA_CLAIM: "camera_claim",
   WIFI_SCAN: "wifi_scan",

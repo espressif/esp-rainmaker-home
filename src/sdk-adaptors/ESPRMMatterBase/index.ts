@@ -23,12 +23,17 @@ import {
     MatterSubscriptionChannelIds,
     SubscriptionChannelIds,
 } from "@espressif/rainmaker-matter-sdk";
-import { ESPRMBase as ESPRMBaseFromBaseSdk } from "@espressif/rainmaker-base-sdk";
+import { ESPTransportMode as BaseSdkTransportMode } from "@espressif/rainmaker-base-sdk";
+import { getFeatures } from "@config/features.config";
+import { setBleDiscoverySdk } from "@sdk-adaptors/shared/bleDiscovery";
+import {
+    classicBleDiscoverySdk,
+    syncCloud,
+} from "@sdk-adaptors/ESPRMBase/utils/bleControlTransport";
 import { transformToESPCDFUser } from "./transformers";
 import { ESPRMMatterBaseAdaptorIdentifier } from "./constants";
 import { getActiveMatterFabricId } from "@native-adaptors/implementations/ESPMatterUtilityAdapter";
 import { installCrossClusterInvokePatch } from "./installCrossClusterInvokePatch";
-
 export { ESPRMMatterBaseAdaptorIdentifier };
 export type {
     ClusterConfigMap,
@@ -71,14 +76,21 @@ export class ESPRMMatterBaseSDKAdaptor {
      * @returns CDF response indicating successful initialization.
      */
     async initializeSDK(): Promise<ESPSDKAdaptorAPIResponse> {
+        // BLE last, as in ESPRMBaseSDKAdaptor: this adaptor reuses its node
+        // transform. The matter SDK enum has no `ble`; take the base SDK's.
+        const bleControl = getFeatures().bleControl;
         ESPRMMatterBase.setTransportOrder([
             ESPTransportMode.local,
             ESPTransportMode.cloud,
+            ...(bleControl ? [BaseSdkTransportMode.ble] : []),
         ]);
         ESPRMMatterBase.configure(this.config);
-        // The matter SDK re-exports its own ESPRMBase, so configuring it leaves the
-        // base-sdk copy this app subscribes through unconfigured.
-        ESPRMBaseFromBaseSdk.configure(this.config);
+        // Discovery ran on the classic SDK directly before; register it here
+        // now that the shared controller takes the SDK from the adaptor.
+        setBleDiscoverySdk(bleControl ? classicBleDiscoverySdk : null);
+        if (bleControl) {
+            syncCloud();
+        }
         this._authInstance = ESPRMMatterBase.getAuthInstance();
 
         // Install the cross-cluster invoke prototype patch *after*

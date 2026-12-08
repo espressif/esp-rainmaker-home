@@ -22,6 +22,7 @@ import {
   MDNS_SERVICE_TYPE_MATTER_OPERATIONAL,
   MDNS_DOMAIN_LOCAL,
 } from "@shared/utils/constants";
+import { getFeatures } from "@config/features.config";
 import { syncMatterDiscoveryTargetNodeIds } from "@native-adaptors/implementations/matterDiscoveryTargets";
 import {
   syncMatterNodeIdMappings,
@@ -1032,6 +1033,7 @@ const stopMatterLocalDiscovery = (): Promise<void> => {
  * @param store - The CDF store instance that manages application state.
  */
 const startMatterLocalDiscovery = (store: ESPCDF): void => {
+  if (!getFeatures().matterCommissioning) return;
   // Never let a controller made for another store or user run for this one.
   if (
     controllerSingleton &&

@@ -110,10 +110,7 @@ const ESPLocalControlAdapter: ESPLocalControlAdapterInterface & {
    */
   disconnect: async (nodeId: string): Promise<void> => {
     try {
-      const native = ESPLocalControlModule as unknown as {
-        disconnect?: (nodeId: string) => void;
-      };
-      native.disconnect?.(nodeId);
+      ESPLocalControlModule.disconnect?.(nodeId);
     } catch (error) {
       // Best-effort cache invalidation; never block discovery teardown.
       console.log("[localCtrl][DIAG] disconnect error", nodeId, String(error));

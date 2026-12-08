@@ -82,6 +82,7 @@ const HomeScreen = () => {
     showStyleUpdateDialog,
     applyStyleUpdate,
     dismissStyleUpdateDialog,
+    bleDiscoveryRefresh,
   } = useHomeScreen();
 
   const { controlGroups: controlGroupsEnabled, aiAgent: aiAgentEnabled } =
@@ -240,6 +241,7 @@ const HomeScreen = () => {
             onRefresh={onRefresh}
             listHeader={listHeader}
             listEmpty={listEmpty}
+            extraData={bleDiscoveryRefresh}
           />
         </View>
       </ScreenWrapper>

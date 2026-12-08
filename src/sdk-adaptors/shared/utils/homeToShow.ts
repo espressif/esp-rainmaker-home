@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { ESPCDFGroup, ESPCDFUser } from "@store";
+import type { ESPCDFGroup, ESPCDFUser, GroupStoreCallbacks } from "@store";
+import { USER_PERMISSION } from "@shared/utils/constants";
 import { onSessionEnd } from "@shared/utils/userSession";
 
 /** Custom-data key holding the user's last chosen home. */
@@ -116,4 +117,45 @@ export async function chooseHomeToShow(
  */
 export function forgetHomeShownWithoutSaving(): void {
   homeShownWithoutSaving = null;
+}
+
+/**
+ * Persists `lastSelectedHomeId` in the user's custom data. Skips the network
+ * write when the stored value is already current. A failed write is logged.
+ * @param user - CDF user whose custom data is updated.
+ * @param homeId - Home id to persist.
+ */
+export async function persistLastSelectedHomeId(
+  user: ESPCDFUser,
+  homeId: string,
+): Promise<void> {
+  if (savedHomeIdIn(user.customData) === homeId) {
+    return;
+  }
+  try {
+    await user.setCustomData({
+      [LAST_SELECTED_HOME_KEY]: {
+        value: homeId,
+        perms: [{ read: [USER_PERMISSION] }, { write: [USER_PERMISSION] }],
+      },
+    });
+  } catch (error) {
+    console.error("[homeToShow] Failed to persist last selected home:", error);
+  }
+}
+
+/**
+ * Switches the active home in the store and persists the selection.
+ * @param user - CDF user whose custom data stores the selection.
+ * @param callbacks - Group-store mutators.
+ * @param home - Home group to make current.
+ */
+export async function setCurrentHome(
+  user: ESPCDFUser,
+  callbacks: GroupStoreCallbacks,
+  home: ESPCDFGroup,
+): Promise<void> {
+  forgetHomeShownWithoutSaving();
+  callbacks.setCurrentHomeId(home.id);
+  await persistLastSelectedHomeId(user, home.id);
 }

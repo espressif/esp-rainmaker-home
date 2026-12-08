@@ -7,6 +7,8 @@
 
 import { ESPCDFScene, ESPSDKAdaptorAPIResponse } from "@store";
 import { ESPRMUser } from "@espressif/rainmaker-base-sdk";
+import { ESPRM_PARAM_SCENES, ESPRM_SCENES_SERVICE } from "../constants";
+import { dispatchUpdate } from "@shared/utils/dispatchUpdates";
 
 // Scene operation types matching ESP Rainmaker API
 enum SceneOperation {
@@ -178,7 +180,11 @@ export function transformToESPCDFScene(
             );
         });
 
-        return await user.setMultipleNodesParams(payload);
+        return await dispatchUpdate(
+            payload,
+            ESPRM_SCENES_SERVICE,
+            ESPRM_PARAM_SCENES,
+        );
     };
 
     // Create operations object

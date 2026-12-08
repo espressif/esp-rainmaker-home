@@ -29,6 +29,10 @@ import React
 /// transformer.
 public enum ESPMatterControl {
   public static let attributeReportEventName: String = "ESPMatter:attributeReport"
+  /// Tells JS whether a subscription link is up. Same name, payload and states as Android.
+  public static let subscriptionStateEventName: String = "ESPMatter:subscriptionState"
+  fileprivate static let SUBSCRIPTION_STATE_ESTABLISHED = "established"
+  fileprivate static let SUBSCRIPTION_STATE_ERROR = "error"
 
   fileprivate static let DEFAULT_MIN_INTERVAL_SEC: UInt16 = 1
   fileprivate static let DEFAULT_MAX_INTERVAL_SEC: UInt16 = 30
@@ -284,13 +288,21 @@ extension ESPMatterModule {
       attributeID: nil,
       params: params,
       queue: matterQueue,
-      reportHandler: { [weak self] reports, _ in
+      reportHandler: { [weak self] reports, error in
         guard let self = self else { return }
+        if error != nil {
+          self.emitSubscriptionState(matterNodeId: listenerNodeId, handle: handle,
+                                     state: ESPMatterControl.SUBSCRIPTION_STATE_ERROR)
+          return
+        }
         self.handleSubscriptionReports(matterNodeId: listenerNodeId,
                                        reports: reports,
                                        allow: allow)
       },
-      subscriptionEstablished: {}
+      subscriptionEstablished: { [weak self] in
+        self?.emitSubscriptionState(matterNodeId: listenerNodeId, handle: handle,
+                                    state: ESPMatterControl.SUBSCRIPTION_STATE_ESTABLISHED)
+      }
     )
 
     resolve(["subscriptionId": handle])
@@ -339,6 +351,14 @@ extension ESPMatterModule {
       }
       onSuccess()
     }
+  }
+
+  fileprivate func emitSubscriptionState(matterNodeId: String, handle: String, state: String) {
+    sendEvent(withName: ESPMatterControl.subscriptionStateEventName, body: [
+      "matterNodeId": matterNodeId,
+      "subscriptionId": handle,
+      "state": state,
+    ])
   }
 
   fileprivate func handleSubscriptionReports(matterNodeId: String,

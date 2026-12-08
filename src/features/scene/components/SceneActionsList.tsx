@@ -8,6 +8,8 @@ import { View, Text, Pressable, ScrollView, StyleSheet } from "react-native";
 import { Plus } from "lucide-react-native";
 import { tokens } from "@shared/theme/tokens";
 import { testProps } from "@shared/utils/testProps";
+import { useCDF } from "@shared/hooks/useCDF";
+import { useScene } from "@context/scenes.context";
 import SceneActions from "./SceneActions";
 
 type SceneActionsListProps = {
@@ -28,6 +30,9 @@ export default function SceneActionsList({
   title,
 }: SceneActionsListProps) {
   const hasActions = actions.length > 0;
+  const { state } = useScene();
+  const { store } = useCDF();
+  const scene = store.sceneStore.scenesByID[state.sceneId];
 
   return (
     <View style={[styles.container, hasActions && styles.containerWithList]}>
@@ -59,6 +64,7 @@ export default function SceneActionsList({
               displayDeviceName={action.displayDeviceName}
               action={action.action}
               onActionPress={onAddPress}
+              isOutOfSync={!!scene?.getOutOfSyncMeta?.(action.nodeId)}
             />
           ))}
         </ScrollView>

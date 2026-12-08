@@ -41,6 +41,7 @@ interface SceneCardProps extends SceneItemProps {
   deleteLoading?: boolean;
   isEditing?: boolean;
   qaId?: string;
+  statusLabel?: string;
 }
 
 /**
@@ -64,6 +65,7 @@ const SceneItem: React.FC<SceneCardProps> = ({
   sceneCardDimensions,
   isEditing = false,
   qaId,
+  statusLabel,
 }) => {
   const { t } = useTranslation();
   return (
@@ -120,6 +122,14 @@ const SceneItem: React.FC<SceneCardProps> = ({
         >
           {name}
         </Text>
+        {statusLabel ? (
+          <Text
+            style={[styles.deviceCountText, styles.statusLabel]}
+            numberOfLines={1}
+          >
+            {statusLabel}
+          </Text>
+        ) : null}
 
         {/* Device Count Tag */}
         <View style={styles.deviceCountTag}>
@@ -158,6 +168,9 @@ const styles = StyleSheet.create({
     color: tokens.colors.text_secondary,
     fontSize: 10,
     fontWeight: "400",
+  },
+  statusLabel: {
+    color: tokens.colors.warn,
   },
 });
 

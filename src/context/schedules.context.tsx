@@ -10,12 +10,16 @@ import { useCDF } from "@shared/hooks/useCDF";
 import { ESPCDFDevice } from "@store";
 import { deepClone, generateRandomId } from "@shared/utils/common";
 import {
+  getNodeReachability,
+  summarizeNodeResults,
+  type NodeResultsResponse,
+} from "@shared/utils/device";
+import {
   createStoreParamLookup,
   sanitizeDeviceActionsMap,
 } from "@shared/utils/paramValueValidation";
 import { useToast } from "@shared/hooks/useToast";
 import { useTranslation } from "react-i18next";
-import { SUCESS } from "@shared/utils/constants";
 import type {
   ScheduleNode,
   ScheduleState,
@@ -45,7 +49,6 @@ const initialState: ScheduleState = {
   info: null,
   flags: null,
   outOfSyncMeta: {},
-  isSyncing: false,
 };
 
 // Reducer
@@ -132,12 +135,6 @@ function scheduleReducer(
       return {
         ...state,
         outOfSyncMeta: action.payload,
-      };
-
-    case "SET_SYNCING":
-      return {
-        ...state,
-        isSyncing: action.payload,
       };
 
     case "SET_NODES":
@@ -322,7 +319,12 @@ export function ScheduleProvider({ children }: ScheduleProviderProps) {
           return false;
         }
 
-        let resp = (await schedule.edit({
+        const targetIds = Object.keys({
+          ...scheduleData.action,
+          ...schedule.action,
+        });
+
+        const resp = (await schedule.edit({
           name: scheduleData.name,
           action: scheduleData.action,
           triggers: state.triggers,
@@ -330,17 +332,29 @@ export function ScheduleProvider({ children }: ScheduleProviderProps) {
           flags: scheduleData.flags ?? undefined,
           validity: scheduleData.validity ?? undefined,
           enabled: scheduleData.enabled,
-        })) as any;
+        })) as NodeResultsResponse;
 
-        resp = Array.isArray(resp) ? resp : resp.data;
-        if (resp && resp.some((resp: any) => resp.status !== SUCESS)) {
-          toast.showError(t("schedule.schedules.someDevicesFailedUpdate"));
-          return false;
-        } else {
+        const summary = summarizeNodeResults(resp, targetIds);
+        if (summary.failedIds.length === 0) {
           toast.showSuccess(
             t("schedule.createSchedule.scheduleUpdatedSuccessfully"),
           );
           return true;
+        } else if (summary.succeededIds.length > 0) {
+          toast.showWarning(
+            t("device.status.savedOnCouldNotReach", {
+              succeeded: summary.succeededNames.join(", "),
+              failed: summary.failedNames.join(", "),
+            }),
+          );
+          return true;
+        } else {
+          toast.showError(
+            t("device.status.couldNotReach", {
+              failed: summary.failedNames.join(", "),
+            }),
+          );
+          return false;
         }
       } else {
         // Create schedule - use group-based creation if home group is available
@@ -360,13 +374,27 @@ export function ScheduleProvider({ children }: ScheduleProviderProps) {
               scheduleData as any,
             );
             if (schedule) {
-              let resp = await schedule.add() as any;
-              resp = Array.isArray(resp) ? resp : resp.data;
-              if (resp && resp.some((resp: any) => resp.status !== SUCESS)) {
+              const resp = (await schedule.add()) as NodeResultsResponse;
+              const summary = summarizeNodeResults(resp, scheduleData.nodes);
+              if (summary.succeededIds.length === 0) {
+                if (store.scheduleStore.schedulesByID[schedule.id]) {
+                  store.scheduleStore.removeSchedule(schedule.id);
+                }
                 toast.showError(
-                  t("schedule.schedules.someDevicesFailedUpdate"),
+                  t("device.status.couldNotReach", {
+                    failed: summary.failedNames.join(", "),
+                  }),
                 );
                 return false;
+              }
+              if (summary.failedIds.length > 0) {
+                toast.showWarning(
+                  t("device.status.savedOnCouldNotReach", {
+                    succeeded: summary.succeededNames.join(", "),
+                    failed: summary.failedNames.join(", "),
+                  }),
+                );
+                return true;
               }
             } else {
               toast.showError(t("schedule.errors.scheduleCreationFailed"));
@@ -406,16 +434,31 @@ export function ScheduleProvider({ children }: ScheduleProviderProps) {
         return false;
       }
 
-      let resp = await schedule.remove() as any;
-      resp = Array.isArray(resp) ? resp : resp.data;
-      if (resp && resp.some((resp: any) => resp.status !== SUCESS)) {
-        toast.showError(t("schedule.schedules.someDevicesFailedDelete"));
-        return false;
-      } else {
+      const resp = (await schedule.remove()) as NodeResultsResponse;
+      const summary = summarizeNodeResults(resp, schedule.nodes);
+      if (summary.failedIds.length === 0) {
         toast.showSuccess(
           t("schedule.createSchedule.scheduleDeletedSuccessfully"),
         );
         return true;
+      } else if (summary.succeededIds.length > 0) {
+        toast.showWarning(
+          summary.failedIds.length === 1
+            ? t("device.status.deletedButOutOfRange", {
+                failed: summary.failedNames.join(", "),
+              })
+            : t("device.status.deletedButOutOfRangeMany", {
+                failed: summary.failedNames.join(", "),
+              }),
+        );
+        return true;
+      } else {
+        toast.showError(
+          t("device.status.couldNotReach", {
+            failed: summary.failedNames.join(", "),
+          }),
+        );
+        return false;
       }
     } catch (error) {
       console.error("Error deleting schedule:", error);
@@ -429,67 +472,13 @@ export function ScheduleProvider({ children }: ScheduleProviderProps) {
     if (!store?.nodeStore) {
       return false;
     }
-    return state.nodes.some(
-      (node) =>
-        !store.nodeStore.nodesByIDMap[node.id].connectivityStatus?.isConnected,
-    );
-  };
-
-  // Handle syncing out-of-sync nodes
-  const handleScheduleSync = async () => {
-    dispatch({ type: "SET_SYNCING", payload: true });
-    try {
-      const sanitizedActions = sanitizeActionsForSave(state.actions);
-
-      const scheduleData = {
-        id: state.scheduleId,
-        name: state.scheduleName,
-        description: "",
-        nodes: state.nodes.map((node) => node.id),
-        action: sanitizedActions,
-        triggers: state.triggers,
-        enabled: state.enabled,
-        validity: state.validity,
-        info: state.info,
-        flags: state.flags,
-      };
-
-      if (!store?.scheduleStore) {
-        toast.showError(t("schedule.errors.scheduleNotFound"));
-        return false;
+    return state.nodes.some((node) => {
+      const live = store.nodeStore.nodesByIDMap[node.id];
+      if (!live) {
+        throw new Error(`Node ${node.id} does not exist`);
       }
-      const schedule = store.scheduleStore.schedulesByID?.[state.scheduleId];
-      if (!schedule) {
-        toast.showError(t("schedule.errors.scheduleNotFound"));
-        return false;
-      }
-
-      const resp = (await schedule.edit({
-        name: scheduleData.name,
-        action: scheduleData.action,
-        triggers: scheduleData.triggers,
-        info: scheduleData.info ?? undefined,
-        flags: scheduleData.flags ?? undefined,
-        validity: scheduleData.validity ?? undefined,
-        enabled: scheduleData.enabled,
-      })) as any;
-      if (resp && resp.some((resp: any) => resp.status !== SUCESS)) {
-        toast.showError(t("schedule.schedules.someDevicesFailedUpdate"));
-        return false;
-      } else {
-        toast.showSuccess(
-          t("schedule.createSchedule.scheduleSyncSuccessfully"),
-        );
-        dispatch({ type: "SET_OUT_OF_SYNC_META", payload: {} });
-        return true;
-      }
-    } catch (error) {
-      console.error("Error syncing schedule:", error);
-      toast.showError(t("schedule.errors.scheduleSyncFailed"));
-      return false;
-    } finally {
-      dispatch({ type: "SET_SYNCING", payload: false });
-    }
+      return !getNodeReachability(live).reachable;
+    });
   };
 
   // Helper functions to make state updates more convenient
@@ -798,7 +787,6 @@ export function ScheduleProvider({ children }: ScheduleProviderProps) {
     initializeSchedule,
     handleSaveSchedule,
     handleDeleteSchedule,
-    handleScheduleSync,
     checkOfflineNodes,
     // setters
     setScheduleInfo,

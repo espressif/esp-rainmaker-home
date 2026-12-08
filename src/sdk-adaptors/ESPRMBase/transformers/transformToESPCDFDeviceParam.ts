@@ -33,7 +33,7 @@ export function transformToESPCDFDeviceParam(
         properties: Array.isArray(param.properties) ? param.properties : [],
         uiType: param.uiType,
         bounds: param.bounds,
-        deviceName: (param as { deviceName?: string }).deviceName, // Preserve deviceName
+        deviceName: param.deviceName,
         operations,
         _raw: param,
     });

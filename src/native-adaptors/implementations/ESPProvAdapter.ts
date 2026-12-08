@@ -12,6 +12,7 @@ import {
   ESPProvisionAdapterInterface,
   ESPConnectStatus,
 } from "@store";
+import { ESPSecurity } from "@espressif/rainmaker-base-sdk";
 import ESPProvModule from "../interfaces/ESPProvInterface";
 
 export const provisionAdapter: ESPProvisionAdapterInterface = {
@@ -157,7 +158,7 @@ export const provisionAdapter: ESPProvisionAdapterInterface = {
    * Creates an ESP device instance with the specified parameters.
    * @param deviceName - The name of the ESP device.
    * @param transport - The transport type (BLE or Wi-Fi).
-   * @param [security] - The security level.
+   * @param [security] - The security level. Absent means Security 2, as every caller defaults to.
    * @param [proofOfPossession] - The Proof of Possession.
    * @param [softAPPassword] - The password for SoftAP.
    * @param [username] - The username for the device.
@@ -175,7 +176,7 @@ export const provisionAdapter: ESPProvisionAdapterInterface = {
       const nativeDevice = await ESPProvModule.createESPDevice(
         deviceName,
         transport,
-        security,
+        security ?? ESPSecurity.secure2,
         proofOfPossession,
         softAPPassword,
         username

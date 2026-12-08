@@ -7,6 +7,8 @@
 
 import { ESPCDFSchedule, ESPSDKAdaptorAPIResponse } from "@store";
 import { ESPRMUser } from "@espressif/rainmaker-base-sdk";
+import { ESPRM_PARAM_SCHEDULES, ESPRM_SCHEDULES_SERVICE } from "../constants";
+import { dispatchUpdate } from "@shared/utils/dispatchUpdates";
 
 // Schedule operation types matching ESP Rainmaker API
 enum ScheduleOperation {
@@ -246,7 +248,11 @@ export function transformToESPCDFSchedule(
             );
         });
 
-        return await user.setMultipleNodesParams(payload);
+        return await dispatchUpdate(
+            payload,
+            ESPRM_SCHEDULES_SERVICE,
+            ESPRM_PARAM_SCHEDULES,
+        );
     };
 
     // Create operations object

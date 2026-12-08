@@ -40,6 +40,12 @@ import {
   ESPRMNEO_VERSION_INFO_RMAKER_EXTRA_KEY,
 } from "../constants";
 import { forceRmneoMqttReconnectOnResume } from "./mqttConnectionHelpers";
+import { getFeatures } from "@config/features.config";
+import {
+  bleMetadataFromSession,
+  saveBleMetadata,
+  supportsBleControl,
+} from "@shared/utils/bleControl";
 
 const LOG_PREFIX = "[provisionDevice]";
 
@@ -103,6 +109,8 @@ class ProvisionFlow {
   private readonly targetGroupId: string;
   private node: ESPCDFNode | null = null;
   private progressHandler: ProvisionProgressHandler | null = null;
+  /** Read before provisioning, while the device session is still open. */
+  private bleControlSupported: boolean | undefined = undefined;
 
   /**
    * @param user - CDF user used for provision options and timezone apply.
@@ -140,6 +148,26 @@ class ProvisionFlow {
    */
   createProvisionProgressHandler(): this {
     this.chain = this.chain.then(() => this.doCreateProvisionProgressHandler());
+    return this;
+  }
+
+  /**
+   * Queues the BLE control capability check. Runs before provisioning, while
+   * the device's session can still answer the version request.
+   * @returns This flow for chaining.
+   */
+  checkBleControlSupport(): this {
+    this.chain = this.chain.then(() => this.doCheckBleControlSupport());
+    return this;
+  }
+
+  /**
+   * Queues saving the device's BLE name and PoP as the node's `metadata.ble`
+   * (kept on this phone for Neo), so BLE discovery can match it later.
+   * @returns This flow for chaining.
+   */
+  saveBleControlInfo(): this {
+    this.chain = this.chain.then(() => this.doSaveBleControlInfo());
     return this;
   }
 
@@ -543,6 +571,30 @@ class ProvisionFlow {
     this.node = await this.user.getNodeDetails(this.nodeId);
   }
 
+  /** Reads BLE control support when the feature is on; never throws. */
+  private async doCheckBleControlSupport(): Promise<void> {
+    if (!getFeatures().bleControl) {
+      return;
+    }
+    this.bleControlSupported = await supportsBleControl(
+      this.params.provisioningDevice,
+    );
+  }
+
+  /**
+   * Saves `metadata.ble` when the device supports BLE control and was
+   * provisioned over BLE. A failed save is logged and does not fail provisioning.
+   */
+  private async doSaveBleControlInfo(): Promise<void> {
+    if (!this.node || !this.bleControlSupported) {
+      return;
+    }
+    const info = bleMetadataFromSession(this.params.provisioningDevice);
+    if (info) {
+      await saveBleMetadata(this.node, info);
+    }
+  }
+
   /**
    * Applies timezone, then verifies via live Time-service params (MQTT).
    * Retries setTimeZone until reported TZ matches, or attempts are exhausted.
@@ -593,8 +645,9 @@ class ProvisionFlow {
 }
 
 /**
- * Add device provision flow: gate chal-resp, prepare progress capture, provision,
- * fetch node, set timezone, and add to group store.
+ * Add device provision flow: gate chal-resp, check BLE control support,
+ * prepare progress capture, provision, fetch node, set timezone, save the BLE
+ * name and PoP, and add to group store.
  * @param user - CDF user.
  * @param params - Provision params.
  * @param callbacks - Group store callbacks.
@@ -607,11 +660,13 @@ export async function provisionDevice(
 ): Promise<ESPCDFNode | null> {
   return ProvisionFlow.start(user, params)
     .requireChallengeResponseSupport()
+    .checkBleControlSupport()
     .createProvisionProgressHandler()
     .invokeProvisionOperation()
     .waitForOnline()
     .fetchNode()
     .applyTimezone()
+    .saveBleControlInfo()
     .store(callbacks)
     .result();
 }

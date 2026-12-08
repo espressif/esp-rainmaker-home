@@ -55,6 +55,12 @@ import {
   ESPRMNEO_TRANSFORM_LOG_NODE_SERVICE_SKIPPED,
 } from "../utils/constants";
 import { Logger } from "../utils/logger";
+import {
+  applyNeoNodeMetadataUpdate,
+  hydrateNeoBleMetadata,
+  removeNeoBleMetadata,
+} from "../utils/helpers/bleMetadataStore";
+import { getFeatures } from "@config/features.config";
 import { transformToESPCDFDevice } from "./transformToESPCDFDevice";
 import { transformToESPCDFService } from "./transformToESPCDFService";
 
@@ -93,6 +99,7 @@ const createNodeOperations = (node: ESPRMNeoNode): ESPCDFNodeOperation => {
         .catch(() => {});
       await clearNcfgVersionMarker(nodeId).catch(() => {});
       clearCdfProjectedNcfg(nodeId);
+      await removeNeoBleMetadata(nodeId);
       return normalizeRmneoSdkResponseToCdf(res, ESPRMNEO_NODE_DESC_DELETED);
     },
 
@@ -118,8 +125,17 @@ const createNodeOperations = (node: ESPRMNeoNode): ESPCDFNodeOperation => {
       );
     },
 
-    updateMetadata: async () => {
-      throw new Error(ESPRMNEO_NODE_ERR_UPDATE_METADATA_UNSUPPORTED);
+    /**
+     * Neo has no node-metadata API. Only `metadata.ble` (BLE name and PoP) is
+     * supported, and it is kept on this phone; any other key throws.
+     * @param metadata - Full metadata, as classic callers pass it.
+     * @returns Success response once `ble` is saved.
+     */
+    updateMetadata: async (metadata: Record<string, unknown>) => {
+      if (!(await applyNeoNodeMetadataUpdate(nodeId, metadata))) {
+        throw new Error(ESPRMNEO_NODE_ERR_UPDATE_METADATA_UNSUPPORTED);
+      }
+      return { status: "success", description: "Node BLE metadata saved" };
     },
     checkOTAUpdate: async () => {
       throw new Error(ESPRMNEO_NODE_ERR_CHECK_OTA_UNSUPPORTED);
@@ -211,6 +227,12 @@ export function transformToESPCDFNode(node: ESPRMNeoNode): ESPCDFNode {
   syncCdfNodeDisplayNames(cdfNode);
   cdfNode.onPropertyChange(createPropertyChangeSyncCallback(node, cdfNode));
   makeCdfNodeParamsObservable(cdfNode);
+
+  // BLE name and PoP saved on this phone at provisioning (Neo has no
+  // node-metadata API); discovery matches the node by them.
+  if (getFeatures().bleControl) {
+    void hydrateNeoBleMetadata(cdfNode);
+  }
 
   // Fresh SDK instances only seed mqtt; re-apply durable LAN registration so
   // setParams can go local-first before the next discovery cycle.

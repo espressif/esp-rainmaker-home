@@ -49,6 +49,7 @@ const Scenes = observer(() => {
     sceneCardDimensions,
     getSceneMenuOptions,
     getConnectionWarning,
+    statusLabels,
     refreshScenes,
     handleAddScene,
     handleSceneNameConfirm,
@@ -121,6 +122,7 @@ const Scenes = observer(() => {
                   addingFavoriteLoading={addingFavoriteLoading}
                   sceneCardDimensions={sceneCardDimensions}
                   sceneLoadingStates={sceneLoadingStates}
+                  statusLabels={statusLabels}
                   isEditing={isEditing}
                   onFavoriteToggle={handleFavoriteToggle}
                   onScenePress={handleScenePress}
@@ -137,6 +139,7 @@ const Scenes = observer(() => {
                     addingFavoriteLoading={addingFavoriteLoading}
                     sceneCardDimensions={sceneCardDimensions}
                     sceneLoadingStates={sceneLoadingStates}
+                    statusLabels={statusLabels}
                     isEditing={isEditing}
                     onFavoriteToggle={handleFavoriteToggle}
                     onScenePress={handleScenePress}

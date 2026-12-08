@@ -140,10 +140,6 @@ export const ESPRMNEO_TRIGGER_OPERATOR = {
   GE: ">=",
 } as const;
 
-// CUSTOM DATA KEYS
-export const ESPRMNEO_CUSTOM_DATA_KEY_LAST_SELECTED_HOME_ID =
-  "lastSelectedHomeId";
-
 // PUSH INTEGRATION — GET /v1/integrations `integration_type` values
 export const ESPRMNEO_INTEGRATION_TYPE_APNS = "apns";
 export const ESPRMNEO_INTEGRATION_TYPE_APNS_SANDBOX = "apns_sandbox";
@@ -482,3 +478,9 @@ export const ESPRMNEO_USER_ERR_ASSUME_ROLE_UNSUPPORTED_SERVICE =
 export const ESPRMNEO_USER_ERR_ASSUME_ROLE_FAILED =
   "RMNeo assumeRole: failed to obtain per-node service credentials";
 export const ESPRMNEO_USER_LOG_ASSUME_ROLE_PREFIX = "[rmneoAssumeRole]";
+export const ESPRMNEO_PROVISION_LOG_VERSION_INFO =
+  "Device version info (proto-ver)";
+export const ESPRMNEO_PROVISION_LOG_PROV_CAPABILITIES =
+  "Device prov capabilities";
+export const ESPRMNEO_PROVISION_LOG_BLE_CONTROL_SUPPORT =
+  "BLE control support check";

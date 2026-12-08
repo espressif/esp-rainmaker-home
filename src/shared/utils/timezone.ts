@@ -4,7 +4,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { READ_PERMISSION, WRITE_PERMISSION } from "./constants";
+import {
+  ESPRM_TIMESTAMP_PARAM_TYPE,
+  READ_PERMISSION,
+} from "./constants";
 import { isPureMatterNode } from "./matterNodeType";
 import {
   ESPCDFNode,
@@ -15,8 +18,10 @@ import {
   ESPCDFUser,
 } from "@store";
 import { delay } from "./common";
+import { isParamWritable } from "./device";
 import { ESPCDF } from "@store";
 import { getFeatures } from "@config/features.config";
+
 /**
  * List of all available timezones
  * @returns {string[]} List of all available timezones
@@ -502,6 +507,7 @@ export const getNodeTimezoneConfig = (node: ESPCDFNode | undefined) => {
     return {
       timeService: undefined,
       timezoneParam: undefined,
+      timestampParam: undefined,
       hasReadPermission: false,
       hasWritePermission: false,
     };
@@ -518,17 +524,57 @@ export const getNodeTimezoneConfig = (node: ESPCDFNode | undefined) => {
         param.properties?.includes(READ_PERMISSION)
     );
 
+  const timestampParam: ESPCDFServiceParam | undefined =
+    timeService?.params?.find(
+      (param) => param.type === ESPRM_TIMESTAMP_PARAM_TYPE
+    );
+
   const hasReadPermission = !!timezoneParam;
   const hasWritePermission =
-    hasReadPermission && timezoneParam.properties?.includes(WRITE_PERMISSION);
+    hasReadPermission && isParamWritable(timezoneParam);
 
   return {
     timeService,
     timezoneParam,
+    timestampParam,
     hasReadPermission,
     hasWritePermission,
   };
 };
+
+/** Unix epoch seconds for `esp.param.timestamp`. */
+export const getUnixEpochSeconds = (): number =>
+  Math.floor(Date.now() / 1000);
+
+/**
+ * Writes the phone's current unix epoch to Time.`esp.param.timestamp` via CDF
+ * `setValue` (delegated transport: BLE when BLE is winning).
+ */
+export async function syncNodeUnixTimestamp(node: ESPCDFNode): Promise<void> {
+  const { timestampParam } = getNodeTimezoneConfig(node);
+  if (!timestampParam) {
+    throw new Error("Time timestamp param unavailable");
+  }
+  await timestampParam.setValue(getUnixEpochSeconds());
+}
+
+/** Post-provision timestamp write; a failure is logged and does not fail the timezone apply. */
+async function applyProvisionNodeTimestamp(
+  node: ESPCDFNode
+): Promise<void> {
+  const { timestampParam } = getNodeTimezoneConfig(node);
+  if (!timestampParam || !isParamWritable(timestampParam)) {
+    return;
+  }
+  try {
+    await timestampParam.setValue(getUnixEpochSeconds());
+  } catch (error) {
+    console.error(
+      "[applyProvisionNodeTimestamp] timestamp write failed:",
+      error instanceof Error ? error.message : error
+    );
+  }
+}
 
 /**
  * Sets the user's timezone using the device's current timezone
@@ -793,7 +839,9 @@ export function markProvisionTimezoneFailed(nodeId: string): void {
  * Post-provision TZ apply with retries.
  * - Shared: settle, config permission gate, setTimeZone retries.
  * - Neo (`neoLiveVerify`): seed mqtt; success = Time service getParams match.
- * - RM (default): success = setTimeZone accepted; optional getNodeDetails refresh.
+ * - RM (default): success = setTimeZone accepted; optional getNodeDetails refresh;
+ *   also writes the phone's unix time to `esp.param.timestamp` (it also runs when
+ *   the timezone is skipped).
  */
 export async function applyProvisionNodeTimezoneWithRetries(
   user: ESPCDFUser,
@@ -820,6 +868,9 @@ export async function applyProvisionNodeTimezoneWithRetries(
     console.warn(
       "[applyProvisionNodeTimezoneWithRetries] No timezone string; skipping node TZ apply"
     );
+    if (!neoLiveVerify) {
+      await applyProvisionNodeTimestamp(node);
+    }
     return finish(node, true);
   }
 
@@ -843,6 +894,9 @@ export async function applyProvisionNodeTimezoneWithRetries(
       "[applyProvisionNodeTimezoneWithRetries] No timezone write permission after config retries; nodeId=",
       nodeId
     );
+    if (!neoLiveVerify) {
+      await applyProvisionNodeTimestamp(node);
+    }
     return finish(node, false);
   }
 
@@ -870,6 +924,7 @@ export async function applyProvisionNodeTimezoneWithRetries(
       if (fresh) {
         node = fresh;
       }
+      await applyProvisionNodeTimestamp(node);
       return finish(node, true);
     }
 
@@ -897,6 +952,102 @@ export async function applyProvisionNodeTimezoneWithRetries(
     nodeId
   );
   return finish(node, false);
+}
+
+type BleTimeServiceParamsPlan =
+  | { kind: "skip"; timezoneApplied: boolean }
+  | {
+      kind: "send";
+      payload: Record<string, Record<string, unknown>>;
+    };
+
+/** Time service params for BLE set_params from node config and resolved IANA TZ. */
+function planBleTimeServiceParams(
+  node: ESPCDFNode,
+  timeZoneStr: string | undefined
+): BleTimeServiceParamsPlan {
+  const { timeService, timezoneParam, hasWritePermission, timestampParam } =
+    getNodeTimezoneConfig(node);
+
+  const timeParams: Record<string, unknown> = {};
+  if (hasWritePermission && timeZoneStr && timezoneParam?.name) {
+    timeParams[timezoneParam.name] = timeZoneStr;
+  }
+  if (timestampParam?.name && isParamWritable(timestampParam)) {
+    timeParams[timestampParam.name] = getUnixEpochSeconds();
+  }
+
+  const serviceName = timeService?.name;
+  if (!serviceName || Object.keys(timeParams).length === 0) {
+    const timezoneApplied = !(timeZoneStr && !hasWritePermission);
+    return { kind: "skip", timezoneApplied };
+  }
+
+  return {
+    kind: "send",
+    payload: { [serviceName]: timeParams },
+  };
+}
+
+async function sendBleTimeServiceParamsWithRetries(
+  setParamsOverBle: (
+    payload: Record<string, Record<string, unknown>>
+  ) => Promise<void>,
+  payload: Record<string, Record<string, unknown>>
+): Promise<boolean> {
+  for (let attempt = 0; attempt < PROVISION_TZ_MAX_ATTEMPTS; attempt++) {
+    try {
+      await setParamsOverBle(payload);
+      return true;
+    } catch (error) {
+      console.error(
+        "[applyBleNodeTimezone] BLE set_params failed:",
+        error instanceof Error ? error.message : error
+      );
+      if (attempt < PROVISION_TZ_MAX_ATTEMPTS - 1) {
+        await delay(PROVISION_TZ_RETRY_DELAY_MS);
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Post-provision TZ apply for BLE-only nodes over the open provisioning session.
+ * Uses the same retry budget as {@link applyProvisionNodeTimezoneWithRetries}.
+ */
+export async function applyBleNodeTimezone(
+  user: ESPCDFUser,
+  nodeId: string,
+  node: ESPCDFNode,
+  setParamsOverBle: (
+    payload: Record<string, Record<string, unknown>>
+  ) => Promise<void>
+): Promise<{ node: ESPCDFNode; timezoneApplied: boolean }> {
+  const complete = (timezoneApplied: boolean) => {
+    recordProvisionTimezoneOutcome(nodeId, timezoneApplied);
+    return { node, timezoneApplied };
+  };
+
+  const timeZoneStr = await resolveTimeZoneStringForProvision(user);
+  await delay(PROVISION_TZ_SETTLE_MS);
+
+  const plan = planBleTimeServiceParams(node, timeZoneStr);
+  if (plan.kind === "skip") {
+    if (!plan.timezoneApplied) {
+      console.error(
+        "[applyBleNodeTimezone] No timezone write permission; nodeId=",
+        nodeId
+      );
+    }
+    return complete(plan.timezoneApplied);
+  }
+
+  const timezoneApplied = await sendBleTimeServiceParamsWithRetries(
+    setParamsOverBle,
+    plan.payload
+  );
+  return complete(timezoneApplied);
 }
 
 /**

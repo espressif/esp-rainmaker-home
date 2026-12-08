@@ -114,7 +114,8 @@ class ESPMatterModule: RCTEventEmitter {
   override func supportedEvents() -> [String]! {
     return [
       matterEventIdentifier,
-      ESPMatterControl.attributeReportEventName
+      ESPMatterControl.attributeReportEventName,
+      ESPMatterControl.subscriptionStateEventName
     ]
   }
 

@@ -50,6 +50,12 @@
 		F1B6027B2E30C23B003DA0C4 /* ESPLocalControlModule.m in Sources */ = {isa = PBXBuildFile; fileRef = F1B602772E30C23B003DA0C4 /* ESPLocalControlModule.m */; };
 		F1B6027F2E30C240003DA0C4 /* ESPNotificationModule.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1B6027D2E30C240003DA0C4 /* ESPNotificationModule.swift */; };
 		F1B602802E30C240003DA0C4 /* ESPNotificationModule.m in Sources */ = {isa = PBXBuildFile; fileRef = F1B6027C2E30C240003DA0C4 /* ESPNotificationModule.m */; };
+		F1BLE0042E66E4A9000C0688 /* ESPBleDiscoveryModule.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1BLE0032E66E4A9000C0688 /* ESPBleDiscoveryModule.swift */; };
+		F1B1E0062E66E4A9000C0688 /* BleRadar.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1B1E0072E66E4A9000C0688 /* BleRadar.swift */; };
+		F1BLE0052E66E4A9000C0688 /* ESPBleDiscoveryModule.m in Sources */ = {isa = PBXBuildFile; fileRef = F1BLE0022E66E4A9000C0688 /* ESPBleDiscoveryModule.m */; };
+		F1BLE1042E66E4A9000C0689 /* ESPBleControlModule.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1BLE1032E66E4A9000C0689 /* ESPBleControlModule.swift */; };
+		F1BLE1082E66E4A9000C0689 /* BleControlDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1BLE1072E66E4A9000C0689 /* BleControlDocument.swift */; };
+		F1BLE1052E66E4A9000C0689 /* ESPBleControlModule.m in Sources */ = {isa = PBXBuildFile; fileRef = F1BLE1022E66E4A9000C0689 /* ESPBleControlModule.m */; };
 		F1C602812E30C241003DA0C5 /* ESPMatterModule.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C602792E30C241003DA0C5 /* ESPMatterModule.swift */; };
 		F1C602822E30C241003DA0C5 /* ESPMatterModule.m in Sources */ = {isa = PBXBuildFile; fileRef = F1C6027A2E30C241003DA0C5 /* ESPMatterModule.m */; };
 		F1C602832E30C242003DA0C6 /* MTRCSRKeys.m in Sources */ = {isa = PBXBuildFile; fileRef = F1C6027C2E30C242003DA0C6 /* MTRCSRKeys.m */; };
@@ -154,6 +160,12 @@
 		F1B602782E30C23B003DA0C4 /* ESPLocalControlModule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ESPLocalControlModule.swift; sourceTree = "<group>"; };
 		F1B6027C2E30C240003DA0C4 /* ESPNotificationModule.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ESPNotificationModule.m; sourceTree = "<group>"; };
 		F1B6027D2E30C240003DA0C4 /* ESPNotificationModule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ESPNotificationModule.swift; sourceTree = "<group>"; };
+		F1BLE0022E66E4A9000C0688 /* ESPBleDiscoveryModule.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ESPBleDiscoveryModule.m; sourceTree = "<group>"; };
+		F1BLE0032E66E4A9000C0688 /* ESPBleDiscoveryModule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ESPBleDiscoveryModule.swift; sourceTree = "<group>"; };
+		F1B1E0072E66E4A9000C0688 /* BleRadar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BleRadar.swift; sourceTree = "<group>"; };
+		F1BLE1022E66E4A9000C0689 /* ESPBleControlModule.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ESPBleControlModule.m; sourceTree = "<group>"; };
+		F1BLE1032E66E4A9000C0689 /* ESPBleControlModule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ESPBleControlModule.swift; sourceTree = "<group>"; };
+		F1BLE1072E66E4A9000C0689 /* BleControlDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BleControlDocument.swift; sourceTree = "<group>"; };
 		F1C602792E30C241003DA0C5 /* ESPMatterModule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ESPMatterModule.swift; sourceTree = "<group>"; };
 		F1C6027A2E30C241003DA0C5 /* ESPMatterModule.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ESPMatterModule.m; sourceTree = "<group>"; };
 		F1C6027C2E30C242003DA0C6 /* MTRCSRKeys.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MTRCSRKeys.m; sourceTree = "<group>"; };
@@ -211,6 +223,7 @@
 				0259EEB2E2A64AFC9F746EEF /* APP-Bridging-Header.h */,
 				94D7943BDE76E78EC62286AA /* PrivacyInfo.xcprivacy */,
 				F10B4D122E66E4A9000C0687 /* Discovery */,
+				F1BLE0012E66E4A9000C0688 /* Ble */,
 				F1B6027E2E30C240003DA0C4 /* Notification */,
 				F1B602792E30C23B003DA0C4 /* Local Control */,
 				F1B602712E30C21D003DA0C4 /* Provisioning */,
@@ -410,6 +423,19 @@
 				F1B6027D2E30C240003DA0C4 /* ESPNotificationModule.swift */,
 			);
 			path = Notification;
+			sourceTree = "<group>";
+		};
+		F1BLE0012E66E4A9000C0688 /* Ble */ = {
+			isa = PBXGroup;
+			children = (
+				F1BLE1022E66E4A9000C0689 /* ESPBleControlModule.m */,
+				F1BLE1032E66E4A9000C0689 /* ESPBleControlModule.swift */,
+				F1BLE1072E66E4A9000C0689 /* BleControlDocument.swift */,
+				F1BLE0022E66E4A9000C0688 /* ESPBleDiscoveryModule.m */,
+				F1BLE0032E66E4A9000C0688 /* ESPBleDiscoveryModule.swift */,
+				F1B1E0072E66E4A9000C0688 /* BleRadar.swift */,
+			);
+			path = Ble;
 			sourceTree = "<group>";
 		};
 		F1C6027B2E30C241003DA0C5 /* Matter */ = {
@@ -683,6 +709,12 @@
 				F1B6027A2E30C23B003DA0C4 /* ESPLocalControlModule.swift in Sources */,
 				F10B4D132E66E4A9000C0687 /* ESPDiscoveryModule.swift in Sources */,
 				F10B4D142E66E4A9000C0687 /* ESPDiscoveryModule.m in Sources */,
+				F1BLE0042E66E4A9000C0688 /* ESPBleDiscoveryModule.swift in Sources */,
+				F1B1E0062E66E4A9000C0688 /* BleRadar.swift in Sources */,
+				F1BLE0052E66E4A9000C0688 /* ESPBleDiscoveryModule.m in Sources */,
+				F1BLE1042E66E4A9000C0689 /* ESPBleControlModule.swift in Sources */,
+				F1BLE1082E66E4A9000C0689 /* BleControlDocument.swift in Sources */,
+				F1BLE1052E66E4A9000C0689 /* ESPBleControlModule.m in Sources */,
 				F865357F2F8302A4004B8717 /* ESPMQTTModule.m in Sources */,
 				F86535802F8302A4004B8717 /* ESPMQTTModule.swift in Sources */,
 				F15D5FED2E559899005F3B57 /* ESPSoftAPModule.m in Sources */,

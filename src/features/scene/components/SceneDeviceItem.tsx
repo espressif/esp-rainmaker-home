@@ -49,7 +49,7 @@ export default function SceneDeviceItem({
   isSelected,
   isDisabled,
   isOnline,
-  isMaxSceneReached: _isMaxSceneReached,
+  isMaxSceneReached,
   actions,
   onPress,
   onDelete,
@@ -88,24 +88,21 @@ export default function SceneDeviceItem({
           )
         }
         badgeLable={
-          isDisabled &&
-          (isOnline ? (
+          isDisabled && !isOnline ? (
+            <Text
+              {...testProps("text_offline")}
+              style={[globalStyles.fontXs, globalStyles.textGray]}
+            >
+              {t("layout.shared.offline")}
+            </Text>
+          ) : isDisabled && isOnline && isMaxSceneReached ? (
             <Text
               {...testProps("text_max_scene_reached")}
               style={[globalStyles.fontXs, globalStyles.textWarning]}
             >
               {t("scene.deviceSelection.maxSceneReached")}
             </Text>
-          ) : (
-            !isOnline && (
-              <Text
-                {...testProps("text_offline")}
-                style={[globalStyles.fontXs, globalStyles.textGray]}
-              >
-                {t("layout.shared.offline")}
-              </Text>
-            )
-          ))
+          ) : undefined
         }
       />
     </View>
