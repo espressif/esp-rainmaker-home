@@ -86,8 +86,8 @@ export FIRMWARE_ROOT="${FIRMWARE_ROOT:-firmwares}"
 # REPORT_BASE_URL: where report artifacts are served. Leave UNSET to use this
 #   host's name (http://<hostname>:8000) — correct on whichever runner reports
 #   (e.g. the mac-mini for iOS). Set only to pin a fixed/DNS host.
-# QR_SCREEN_WIDTH: display width in px for right-aligning the scan-QR window on
-#   iOS (default 1440); set if this runner's screen differs.
+# QR_SCREEN_WIDTH / QR_SCREEN_HEIGHT: display size in points for placing and
+#   sizing the scan-QR window (default 1440 x 900); set if this runner's screen differs.
 
 # --- Report email + stakeholders (optional) -----------------------------------
 # EMAIL_SMTP_SERVER/PORT default in config/report_config.yaml.example. Set

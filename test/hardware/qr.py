@@ -135,6 +135,12 @@ class QrDisplay:
     # touches Preview after a non-scan test (BLE/SoftAP/on-network).
     _active: bool = False
     _png_path: Optional[Path] = None
+    _PREVIEW_READY_TIMEOUT = 20
+    _MODULE_PT = 9
+    _MIN_WINDOW_SIDE = 400
+    _WINDOW_TITLE_PT = 40
+    _MENU_BAR_PT = 25
+    _DOCK_PT = 80
 
     @classmethod
     def show(cls, payload: str, output_dir: Path, platform: str = "android") -> Path:
@@ -148,14 +154,20 @@ class QrDisplay:
         @param output_dir - Test artifact directory
         @param platform - android | ios
         @returns Absolute path to provision_qr.png
+        @raises RuntimeError - on macOS, the QR window is not in front in Preview (the preview is closed first)
         """
-        png_path = cls._render_png(payload, output_dir)
+        png_path, modules = cls._render_png(payload, output_dir)
         side: ScreenSide = "left" if platform.lower() == "android" else "right"
         cls._active = True
         cls._png_path = png_path
 
         cls._wake_display()
-        if sys.platform == "darwin" and cls._show_preview_macos(png_path, side):
+        if sys.platform == "darwin":
+            try:
+                cls._show_preview_macos(png_path, side, modules)
+            except RuntimeError:
+                cls.close()
+                raise
             return png_path
 
         logger.warning("Open QR manually for scanning: %s", png_path)
@@ -173,24 +185,40 @@ class QrDisplay:
     def close(cls) -> None:
         """Close the QR preview and remove the QR PNG once scanning is done."""
         png = cls._png_path
+        shown = cls._active
         cls._png_path = None
+        cls._active = False
+        # Only touch Preview when a QR was actually shown; other suites never open it.
+        if shown and png and sys.platform == "darwin":
+            cls._close_preview_window(str(png))
         if png:
             try:
                 png.unlink()
             except OSError:
                 pass
-        # Only touch Preview when a QR was actually shown; other suites never open it.
-        if not cls._active or sys.platform != "darwin":
-            return
-        cls._active = False
+
+    @staticmethod
+    def _close_preview_window(png_abs: str) -> None:
+        """Close the Preview window showing png_abs, leaving other Preview windows open."""
         script = '''
-        tell application "Preview"
-            close (every window whose name contains "provision_qr") saving no
-            if (count of windows) = 0 then quit
-        end tell
+        on run argv
+            set qrPath to item 1 of argv
+            tell application "Preview"
+                set qrWindows to {}
+                repeat with w in windows
+                    try
+                        if (path of document of w) is qrPath then set end of qrWindows to contents of w
+                    end try
+                end repeat
+                repeat with qrWindow in qrWindows
+                    close (contents of qrWindow) saving no
+                end repeat
+                if (count of windows) = 0 then quit
+            end tell
+        end run
         '''
         try:
-            result = subprocess.run(["osascript", "-e", script], capture_output=True, check=False, timeout=15)
+            result = subprocess.run(["osascript", "-e", script, png_abs], capture_output=True, check=False, timeout=15)
             if result.returncode == 0:
                 logger.info("Provisioning QR preview closed")
                 return
@@ -200,11 +228,15 @@ class QrDisplay:
         subprocess.run(["pkill", "-x", "Preview"], capture_output=True, check=False, timeout=10)
 
     @classmethod
-    def _render_png(cls, payload: str, output_dir: Path) -> Path:
-        """Render payload to provision_qr.png with error correction for long JSON."""
+    def _render_png(cls, payload: str, output_dir: Path) -> tuple[Path, int]:
+        """
+        Render payload to provision_qr.png at _MODULE_PT pixels per module.
+
+        @returns The PNG path and the QR's width in modules, quiet zone included
+        """
         try:
             import qrcode
-            from qrcode.constants import ERROR_CORRECT_M
+            from qrcode.constants import ERROR_CORRECT_L
         except ImportError as error:
             raise RuntimeError("Install qrcode: pip install 'qrcode[pil]'") from error
 
@@ -212,11 +244,12 @@ class QrDisplay:
         output_dir.mkdir(parents=True, exist_ok=True)
         png_path = output_dir / "provision_qr.png"
 
+        border = 2
         qr = qrcode.QRCode(
             version=None,
-            error_correction=ERROR_CORRECT_M,
-            box_size=8,
-            border=2,
+            error_correction=ERROR_CORRECT_L,
+            box_size=cls._MODULE_PT,
+            border=border,
         )
         qr.add_data(payload)
         qr.make(fit=True)
@@ -224,58 +257,99 @@ class QrDisplay:
 
         if not png_path.is_file() or png_path.stat().st_size < 64:
             raise RuntimeError(f"QR PNG was not created at {png_path}")
-        logger.info("QR PNG saved: %s (%s bytes)", png_path, png_path.stat().st_size)
-        return png_path
+        modules = qr.modules_count + 2 * border
+        logger.info("QR PNG saved: %s (%s bytes, %s modules)", png_path, png_path.stat().st_size, modules)
+        return png_path, modules
 
     @classmethod
-    def _show_preview_macos(cls, png_path: Path, side: ScreenSide) -> bool:
-        """Open PNG in Preview and position the window left or right."""
+    def _window_bounds(cls, side: ScreenSide, modules: int) -> tuple[int, int, int, int]:
+        """
+        Size the QR window so each module is about _MODULE_PT points, kept on screen.
+
+        The window grows around the spot a 400 pt window uses on that side.
+
+        @param side - left (Android) or right (iOS)
+        @param modules - QR width in modules, quiet zone included
+        @returns left, top, right, bottom in screen points
+        """
+        screen_w = cls._screen_dimension("QR_SCREEN_WIDTH", 1440)
+        screen_h = cls._screen_dimension("QR_SCREEN_HEIGHT", 900)
+        usable_h = screen_h - cls._MENU_BAR_PT - cls._DOCK_PT - cls._WINDOW_TITLE_PT
+        width = max(cls._MIN_WINDOW_SIDE, modules * cls._MODULE_PT)
+        if width > min(screen_w, usable_h):
+            width = min(screen_w, usable_h)
+            logger.warning("QR of %s modules shown at %.1f pt per module, the screen is too small for %s pt",
+                           modules, width / modules, cls._MODULE_PT)
+        height = width + cls._WINDOW_TITLE_PT
+        centre_x, centre_y = (224, 300) if side == "left" else (screen_w - 350, 420)
+        left = min(max(0, centre_x - width // 2), screen_w - width)
+        top = min(max(cls._MENU_BAR_PT, centre_y - height // 2), screen_h - cls._DOCK_PT - height)
+        return left, top, left + width, top + height
+
+    @staticmethod
+    def _screen_dimension(env_name: str, default: int) -> int:
+        """Read a screen dimension in points from the environment."""
+        try:
+            return int(os.environ.get(env_name, str(default)))
+        except ValueError:
+            return default
+
+    @classmethod
+    def _show_preview_macos(cls, png_path: Path, side: ScreenSide, modules: int) -> None:
+        """
+        Open the PNG in Preview, size and place its window for the camera, and wait until it is in front.
+
+        @raises RuntimeError - the QR window is not in front within _PREVIEW_READY_TIMEOUT seconds
+        """
         png_abs = str(png_path.resolve())
+        left, top, right, bottom = cls._window_bounds(side, modules)
+        bounds_setup = f"set winBounds to {{{left}, {top}, {right}, {bottom}}}"
 
-        if side == "left":
-            bounds_setup = "set winBounds to {24, 80, 424, 520}"
-        else:
-            # Right-align with a wide margin so the camera never sees a partial QR.
-            # Screen width comes from QR_SCREEN_WIDTH (default 1440) instead of
-            # driving Finder over AppleScript — that avoids a second macOS
-            # Automation permission prompt on unattended runners.
-            try:
-                screen_w = int(os.environ.get("QR_SCREEN_WIDTH", "1440"))
-            except ValueError:
-                screen_w = 1440
-            bounds_setup = f"set winBounds to {{{screen_w - 550}, 200, {screen_w - 150}, 640}}"
-
-        # Launch Preview via `open` and wait until it is running.
         subprocess.run(["open", "-a", "Preview", png_abs], check=False)
-        for _ in range(20):
-            r = subprocess.run(["osascript", "-e", 'application "Preview" is running'],
-                               capture_output=True, text=True, check=False)
-            if (r.stdout or "").strip() == "true":
-                break
-            time.sleep(0.3)
 
         script = f'''
-        {bounds_setup}
-        tell application "Preview"
-            activate
-            tell front window
-                set bounds to winBounds
+        on run argv
+            set qrPath to item 1 of argv
+            {bounds_setup}
+            tell application "Preview"
+                set qrWindow to missing value
+                repeat with w in windows
+                    try
+                        if (path of document of w) is qrPath then set qrWindow to contents of w
+                    end try
+                end repeat
+                if qrWindow is missing value then return "QR window not open"
+                activate
+                set index of qrWindow to 1
+                set bounds of qrWindow to winBounds
+                if not frontmost then return "Preview is not the front app"
+                if (path of document of front window) is not qrPath then return "another window is in front"
+                return "ready"
             end tell
-        end tell
+        end run
         '''
-        try:
-            result = subprocess.run(
-                ["osascript", "-e", script],
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=20,
-            )
-        except subprocess.TimeoutExpired:
-            logger.warning("Preview positioning timed out; QR is open unpositioned")
-            return True
-        if result.returncode != 0:
-            logger.warning("Preview window positioning failed: %s", result.stderr.strip())
-            return True
-        logger.info("QR displayed via Preview on %s side", side)
-        return True
+        state = "not checked"
+        deadline = time.time() + cls._PREVIEW_READY_TIMEOUT
+        while True:
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                break
+            try:
+                result = subprocess.run(
+                    ["osascript", "-e", script, png_abs],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=min(10.0, remaining),
+                )
+                state = (result.stdout or "").strip() or (result.stderr or "").strip()
+            except subprocess.TimeoutExpired:
+                state = "AppleScript timed out (Automation permission for Preview not granted?)"
+            if state == "ready":
+                logger.info("QR displayed via Preview on %s side, window %s pt", side, right - left)
+                return
+            time.sleep(min(0.5, max(0.0, deadline - time.time())))
+        raise RuntimeError(
+            f"QR window not in front in Preview after {cls._PREVIEW_READY_TIMEOUT}s ({state}); "
+            f"the phone camera cannot see it: {png_abs}"
+        )
