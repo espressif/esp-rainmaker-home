@@ -9,6 +9,8 @@ Scan QR Page Helper
 import logging
 import time
 
+from hardware.qr import QrDisplay, ScanWindow
+
 from .base import BasePage
 
 logger = logging.getLogger(__name__)
@@ -51,6 +53,8 @@ class ScanQr(BasePage):
                 logger.info("Camera read a code; tapping Scan Again to get 'No QR code' back")
                 self.click("rescan_button", timeout=3)
         self.click("no_qr_code_button", timeout=10)
+        if not QrDisplay._active:
+            ScanWindow.release()
         return self
 
     def is_permission_prompt_visible(self, timeout=0.5):
@@ -105,6 +109,10 @@ class ScanQr(BasePage):
 
         return self
 
+
+    def code_was_read(self, timeout=1):
+        """Return True when the scanner has read a code: the footer then offers Scan Again in place of the no-QR option."""
+        return self.find_visible("rescan_button", timeout=timeout) is not None
 
     def wait_for_scan_processing_to_finish(self, timeout=10):
         """Wait for the post-scan loading indicator to disappear if it appears."""

@@ -455,6 +455,9 @@ ios_sourcemap:
     when: always
     paths:
       - test/reports/
+    # Per-test results for the merge request's "Test summary" panel and the pipeline's "Tests" tab.
+    reports:
+      junit: test/reports/junit*.xml
     expire_in: 1 day
 
 .device_test_env:
@@ -500,6 +503,7 @@ ios_sourcemap:
         --model "${TEST_MODEL}" \
         -m "${MARKER}" \
         --deployment "${DEPLOYMENT}" \
+        --junitxml=reports/junit.xml \
         --tb=short \
         --disable-warnings \
         -v
@@ -515,7 +519,7 @@ ios_sourcemap:
         python scripts/notify_mr.py || true
         set +e
         python -m pytest --rerun-failed-from latest --model "${TEST_MODEL}" --deployment "${DEPLOYMENT}" \
-          --active-sdk "${ACTIVE_SDK}" --tb=short --disable-warnings -v
+          --active-sdk "${ACTIVE_SDK}" --junitxml=reports/junit_rerun.xml --tb=short --disable-warnings -v
         TEST_EXIT=$?
         set -e
       fi

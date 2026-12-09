@@ -22,6 +22,8 @@ from utils.locator_loader import LocatorLoader
 logger = logging.getLogger(__name__)
 
 IOS_KEYBOARD_SETTLE_S = 0.6
+# iOS 27 drops keys typed right after the first one on a freshly raised keyboard.
+IOS_FIRST_KEY_SETTLE_S = 1.0
 # Pause between keys on a retype: iOS 27 drops keys when the keyboard switches
 # between letters and digits mid-string (a PoP like 1b66c7a3 came out as 17a3).
 IOS_RETYPE_KEY_PAUSE_S = 0.25
@@ -169,14 +171,18 @@ class BasePage:
         raise last_err
 
     def _ios_type(self, element, text):
-        """Focus the field, let the keyboard settle, type, and retype if WDA dropped characters.
-        Retypes go one key at a time, so the keyboard can switch between letters and digits."""
+        """Type the first key, let the keyboard settle, type the rest, and retype key by key if characters were dropped."""
         text = str(text)
+        if not text:
+            return
         for attempt in (1, 2, 3):
             element.click()
             time.sleep(IOS_KEYBOARD_SETTLE_S)
             if attempt == 1:
-                element.send_keys(text)
+                element.send_keys(text[:1])
+                if len(text) > 1:
+                    time.sleep(IOS_FIRST_KEY_SETTLE_S)
+                    element.send_keys(text[1:])
             else:
                 self._ios_type_key_by_key(element, text)
             time.sleep(IOS_VALUE_SETTLE_S)
@@ -184,7 +190,7 @@ class BasePage:
             # A password field shows one bullet per character: compare the count.
             if typed == text or ("\u2022" in typed and len(typed) == len(text)):
                 return
-            logger.warning("iOS typed %r instead of %r on attempt %s", typed[:24], text[:24], attempt)
+            logger.warning("iOS typed %r (%s characters) instead of %s characters on attempt %s", typed[:24], len(typed), len(text), attempt)
             if attempt < 3:
                 self._ios_clear(element)
 
@@ -592,6 +598,10 @@ class BasePage:
                 except Exception:
                     pass
             time.sleep(0.5)
+        remaining = len(self.find_all(card_locator))
+        if remaining:
+            raise RuntimeError(f"{remaining} card(s) still listed after {max_rounds} delete attempts: "
+                               f"the menu option '{delete_option_id}' never became reachable")
         return self
 
     def is_named_item_visible(self, name_id, timeout=8, attempts=1):
@@ -678,22 +688,37 @@ class BasePage:
         except Exception:
             return ""
 
+    def _selection_row_label(self, name):
+        """The name label of a device inside the selection list's own rows, or None."""
+        row_by, row_value = self.get_element_locator("device_item")
+        label_by = self.get_locator("id")
+        for row in self.driver.find_elements(row_by, row_value):
+            try:
+                labels = row.find_elements(label_by, f"text_{name}_device_name")
+                if labels and labels[0].is_displayed():
+                    return labels[0]
+            except StaleElementReferenceException:
+                continue
+        return None
+
     def select_named_device(self, name, timeout=15, attempts=3):
-        """Select a device on any device-selection screen by its name-specific id; clicks the visible label (the row's tap target may not register as 'clickable') and re-taps if the sheet does not advance. On a retry, the label being gone means the earlier tap already advanced."""
+        """Select a device on a device-selection screen by its name-specific id, re-tapping if the sheet does not advance."""
         name = resolve_device_name(name)
         for attempt in range(attempts):
-            element = self.find_visible("id", value=f"text_{name}_device_name", timeout=timeout if attempt == 0 else 3)
-            if not element:
+            try:
+                element = WebDriverWait(self.driver, timeout if attempt == 0 else 3, poll_frequency=0.5).until(
+                    lambda _: self._selection_row_label(name))
+            except TimeoutException:
                 if attempt:
                     return self
-                raise RuntimeError(f"Device '{name}' not found on the device-selection screen")
+                raise RuntimeError(f"Device '{name}' not found in the rows of the device-selection screen")
             try:
                 element.click()
             except StaleElementReferenceException:
                 # Connectivity updates re-render the list between find and click; re-find and re-tap.
                 logger.info("RETRY select_named_device(%r): stale row, re-finding (attempt %s/%s)", name, attempt + 1, attempts)
                 continue
-            if self._wait_for_row_to_leave(lambda: self.is_id_visible(f"text_{name}_device_name", 0.5)):
+            if self._wait_for_row_to_leave(lambda: self._selection_row_label(name) is not None):
                 return self
             logger.info("RETRY select_named_device(%r): sheet did not advance, re-tapping (attempt %s/%s)", name, attempt + 1, attempts)
         return self
@@ -746,16 +771,17 @@ class BasePage:
         return None
 
     def commit_text_input(self, locator_name_or_type, value=None, timeout=5):
-        """Commit a single-line input via the keyboard's own Return/Enter — a blind screen tap to blur can land inside another input and re-summon the keyboard."""
+        """Commit a single-line input with the keyboard's Return key and wait for the keyboard to close."""
         if self.platform == "ios":
             element = self.find_visible(locator_name_or_type, value=value, timeout=timeout)
             if element is None:
                 logger.info("commit_text_input: input %r not visible, skipping Return", value or locator_name_or_type)
                 return self
             element.send_keys("\n")
-            if self._is_keyboard_shown():
-                logger.info("RETRY commit_text_input(%r): keyboard still up after Return, falling back to hide", value or locator_name_or_type)
-                self.hide_keyboard_if_visible()
+            WebDriverWait(self.driver, 2, poll_frequency=0.25).until(
+                lambda _: not self._is_keyboard_shown(),
+                message=f"Keyboard still up 2 s after Return on {value or locator_name_or_type!r}",
+            )
         else:
             self.driver.press_keycode(66)
             self.hide_keyboard_if_visible()

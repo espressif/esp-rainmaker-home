@@ -7,6 +7,7 @@
 import logging
 import time
 
+from hardware.qr import ScanWindow
 from utils.device_names import resolve_device_name
 
 from .base import BasePage
@@ -15,6 +16,8 @@ logger = logging.getLogger(__name__)
 
 
 class Home(BasePage):
+    _first_home_alerts_drained = False
+
     def __init__(self, driver, page_helper_manager=None):
         super().__init__(driver, page_helper_manager)
 
@@ -51,6 +54,7 @@ class Home(BasePage):
         interactive skeleton before its store hydrates and neither entry point exists until
         it does; a single 2s probe lands inside that gap and reports the button as missing.
         """
+        ScanWindow.acquire(owner=f"scanner open on {self.platform}")
         end_time = time.monotonic() + timeout
         while time.monotonic() < end_time:
             entry = None
@@ -114,6 +118,9 @@ class Home(BasePage):
                 perms.handle_all_permissions(action="allow", timeout=2)
             self.acknowledge_migration_dialog()
             if self.check_screen_displayed(timeout=2):
+                if self.platform == "ios" and not Home._first_home_alerts_drained:
+                    perms.drain_system_alerts(overall_timeout=8)
+                    Home._first_home_alerts_drained = True
                 return True
             time.sleep(1)
         return False

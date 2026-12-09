@@ -6,12 +6,14 @@
 """Provisioning QR support: payload extraction from serial logs and on-screen display."""
 from __future__ import annotations
 
+import fcntl
 import json
 import logging
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import List, Literal, Optional
@@ -128,6 +130,65 @@ class QrPayloadExtractor:
 ScreenSide = Literal["left", "right"]
 
 
+class ScanWindow:
+    """Exclusive ownership of the QR display and the scanner across concurrent runs."""
+
+    _handle = None
+
+    @classmethod
+    def _lock_path(cls) -> Path:
+        configured = os.environ.get("ESP_LOCK_DB_PATH")
+        folder = Path(configured).expanduser().parent if configured else Path(tempfile.gettempdir())
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder / "qr_scan_window.lock"
+
+    @classmethod
+    def acquire(cls, owner: str = "", timeout: int = 900) -> None:
+        """Take the window, waiting while another job holds it; a no-op when this process already holds it."""
+        if cls._handle is not None:
+            return
+        path = cls._lock_path()
+        handle = open(path, "a+")
+        deadline = time.time() + timeout
+        waited = False
+        while True:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.time() >= deadline:
+                    handle.seek(0)
+                    holder = handle.read().strip() or "unknown"
+                    handle.close()
+                    raise TimeoutError(f"Scan window still held after {timeout}s by: {holder}")
+                if not waited:
+                    handle.seek(0)
+                    logger.info("Scan window busy (%s); waiting for the other job to leave its scanner", handle.read().strip() or "unknown")
+                    waited = True
+                time.sleep(1)
+        handle.seek(0)
+        handle.truncate()
+        handle.write(f"pid={os.getpid()} since={time.strftime('%H:%M:%S')} {owner}".strip())
+        handle.flush()
+        cls._handle = handle
+        logger.info("Scan window acquired (%s)", owner or "no owner given")
+
+    @classmethod
+    def release(cls) -> None:
+        """Give the window back; a no-op when this process does not hold it."""
+        handle = cls._handle
+        if handle is None:
+            return
+        cls._handle = None
+        try:
+            handle.seek(0)
+            handle.truncate()
+            fcntl.flock(handle, fcntl.LOCK_UN)
+        finally:
+            handle.close()
+        logger.info("Scan window released")
+
+
 class QrDisplay:
     """Render a provisioning QR PNG and show it on the host display for camera scanning."""
 
@@ -158,6 +219,7 @@ class QrDisplay:
         """
         png_path, modules = cls._render_png(payload, output_dir)
         side: ScreenSide = "left" if platform.lower() == "android" else "right"
+        ScanWindow.acquire(owner=f"qr on display for {platform}")
         cls._active = True
         cls._png_path = png_path
 
@@ -188,6 +250,8 @@ class QrDisplay:
         shown = cls._active
         cls._png_path = None
         cls._active = False
+        if shown:
+            ScanWindow.release()
         # Only touch Preview when a QR was actually shown; other suites never open it.
         if shown and png and sys.platform == "darwin":
             cls._close_preview_window(str(png))

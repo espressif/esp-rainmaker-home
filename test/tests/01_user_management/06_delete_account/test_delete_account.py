@@ -37,6 +37,7 @@ def on_delete_account_screen(
     pytestconfig,
     registered_user_resolver,
     registered_user_password_resolver,
+    login_session_state,
 ):
     if user_alias == "new user":
         temp_user = _create_temp_user(pytestconfig)
@@ -46,7 +47,7 @@ def on_delete_account_screen(
         email = registered_user_resolver(user_alias)
         password = registered_user_password_resolver(f"{user_alias} password")
 
-    helper.login.perform_login(email, password)
+    helper.login.sign_in_and_land_home(email, password, login_session_state)
     helper.login.last_login_email = email
     helper.delete_account.last_delete_email = email
 

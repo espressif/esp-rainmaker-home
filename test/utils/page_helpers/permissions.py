@@ -5,6 +5,7 @@
 
 """System permission dialog handler for Android and iOS."""
 import logging
+import os
 import time
 
 from .base import BasePage
@@ -22,7 +23,8 @@ class Permissions(BasePage):
     permission, the feature and what the data is used for, which does not
     auto-dismiss. The OS prompt only appears after that dialog is answered, so
     anything waiting on a system alert has to answer the in-app one first.
-    Other builds show the OS prompts directly (Bluetooth + location at launch).
+    Other builds show the OS prompts directly (Bluetooth + location at launch),
+    so the purpose dialog is only probed for APP_REGION=cn on Android.
     """
 
     def __init__(self, driver, page_helper_manager=None):
@@ -31,6 +33,7 @@ class Permissions(BasePage):
         self.device_model = caps.get('deviceName', 'Unknown')
         self.os_version = caps.get('platformVersion', 'Unknown')
         self.manufacturer = self._detect_manufacturer()
+        self.purpose_dialog_first = self.platform == 'android' and os.environ.get('APP_REGION', 'global').strip().lower() == 'cn'
         logger.info(
             "Permission handler initialized for %s %s - %s %s",
             self.platform, self.os_version, self.manufacturer, self.device_model,
@@ -67,7 +70,7 @@ class Permissions(BasePage):
 
     def rationale_present(self, timeout=1) -> bool:
         """Return True while the app's in-app permission purpose dialog is shown."""
-        return self._visible_by_key('rationale_allow', timeout)
+        return self.purpose_dialog_first and self._visible_by_key('rationale_allow', timeout)
 
     def handle_rationale_dialog(self, action='allow', timeout=2) -> bool:
         """
@@ -78,6 +81,8 @@ class Permissions(BasePage):
         not appear until this is answered. Returns True when a dialog was
         answered.
         """
+        if not self.purpose_dialog_first:
+            return False
         key = 'rationale_deny' if action == 'deny' else 'rationale_allow'
         if self._click_by_key(key, timeout):
             logger.info("In-app permission rationale %s - clicked '%s'", action, key)

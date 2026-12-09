@@ -33,12 +33,13 @@ class Login(PasswordFormPage):
         """True when the login screen shows "Sign in with Espressif" instead of the email and password form."""
         return self.is_visible("sso_button", timeout=timeout, poll=0.2)
 
-    def dismiss_landing_if_shown(self, platform_kind=None, timeout=90):
+    def dismiss_landing_if_shown(self, platform_kind=None, timeout=90, landing_expected=True):
         """Pick the deployment's platform on the landing screen (rm -> Classic, rmneo -> Neo); polls the first-launch splash until landing, login or home settles.
 
         Returns True once the landing state is settled (platform picked, or login/home already
         showing because the persisted selection skipped landing) and False when the app never
-        settled within `timeout`.
+        settled within `timeout`. `landing_expected=False` (app data kept from an earlier launch)
+        looks for login/home before probing for dialogs and the landing screen.
         """
         if platform_kind:
             self.platform_kind = platform_kind
@@ -47,6 +48,8 @@ class Login(PasswordFormPage):
         landing_shown = False
         deadline = time.time() + timeout
         while time.time() < deadline:
+            if not landing_expected and (home.check_screen_displayed(timeout=1) or self.check_screen_displayed(timeout=1)):
+                return True
             if perms.any_system_alert_present(timeout=1):
                 perms.handle_all_permissions(action="allow", timeout=3)
             if self.is_visible("landing_view", timeout=1):
@@ -160,16 +163,22 @@ class Login(PasswordFormPage):
         logger.info("All login screen elements validated successfully")
         return True
 
-    def ensure_login_screen(self, force_logout=False):
+    def ensure_login_screen(self, force_logout=False, fresh_app=True):
         """Reach (or record) the login screen; force_logout logs out now, else defers it for session reuse."""
         perms = self.get_other_page_helper('permissions')
         # Fresh installs raise permission dialogs in waves; drain them before login.
-        perms.drain_system_alerts()
+        if fresh_app:
+            perms.drain_system_alerts()
         home = self.get_other_page_helper('home')
 
         def _settle(timeout_s):
             end = time.time() + timeout_s
             while time.time() < end:
+                if not fresh_app:
+                    if self.platform == "ios" and perms.any_system_alert_present(timeout=1):
+                        perms.handle_all_permissions(action="allow", timeout=2)
+                    if home.check_screen_displayed(timeout=1):
+                        return "home"
                 # Clear any permission dialog that pops while the app settles.
                 if perms.any_system_alert_present(timeout=1):
                     perms.handle_all_permissions(action="allow", timeout=2)
@@ -216,6 +225,28 @@ class Login(PasswordFormPage):
             raise AssertionError("Landing did not open from the change deployment link")
         if not self.dismiss_landing_if_shown(platform_kind):
             raise AssertionError(f"Login screen did not settle after picking the {platform_kind} deployment")
+        return self
+
+    def login_as(self, email, password, session_state):
+        """Sign in as `email`, keeping the session the app already holds when it is the same account."""
+        if getattr(self, "logged_in_on_entry", False) and session_state.get("email") == email:
+            logger.info("Session already logged in as %s; reusing it (skipping re-login)", email)
+            self.get_other_page_helper('home').go_home()
+            return self
+        if getattr(self, "logged_in_on_entry", False):
+            self.logout_to_login_screen()
+            self.logged_in_on_entry = False
+        session_state.pop("email", None)
+        self.perform_login(email, password)
+        session_state["email"] = email
+        return self
+
+    def sign_in_and_land_home(self, email, password, session_state):
+        """`login_as`, then Home confirmed before the flow goes further when a sign-in was made."""
+        reusing = getattr(self, "logged_in_on_entry", False) and session_state.get("email") == email
+        self.login_as(email, password, session_state)
+        if not reusing and not self.get_other_page_helper('home').wait_home_after_login():
+            raise AssertionError("Home did not open after sign-in")
         return self
 
     def logout_to_login_screen(self):

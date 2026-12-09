@@ -23,10 +23,10 @@ def _open_change_password_screen(helper):
 
 
 @given(parsers.parse('user is on change password screen for "{login_user}"'))
-def on_change_password_screen_for_user(helper, login_user, registered_user_password_resolver, registered_user_resolver):
+def on_change_password_screen_for_user(helper, login_user, registered_user_password_resolver, registered_user_resolver, login_session_state):
     resolved_email = registered_user_resolver(login_user)
     login_password = registered_user_password_resolver(f"{login_user} password")
-    helper.login.perform_login(resolved_email, login_password)
+    helper.login.sign_in_and_land_home(resolved_email, login_password, login_session_state)
     helper.login.last_login_email = resolved_email
     _open_change_password_screen(helper)
 

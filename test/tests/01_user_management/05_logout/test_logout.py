@@ -15,10 +15,10 @@ scenarios('logout.feature')
 
 
 @given(parsers.parse('user is on user profile screen for "{login_user}"'))
-def on_user_profile_screen(helper, login_user, registered_user_resolver, registered_user_password_resolver):
+def on_user_profile_screen(helper, login_user, registered_user_resolver, registered_user_password_resolver, login_session_state):
     email = registered_user_resolver(login_user)
     password = registered_user_password_resolver(f"{login_user} password")
-    helper.login.perform_login(email, password)
+    helper.login.sign_in_and_land_home(email, password, login_session_state)
     assert helper.home.check_screen_displayed(timeout=10), "Home screen is not displayed"
     helper.home.click("user_button")
     assert helper.user.check_screen_displayed(timeout=10), "User profile screen is not displayed"

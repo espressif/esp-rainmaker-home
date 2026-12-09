@@ -64,6 +64,10 @@
     "by": "id",
     "value": "view_scene_card_content"
   },
+  "scene_menu_close_button": {
+    "by": "id",
+    "value": "button_close_scene_menu"
+  },
   "max_scene_badge": {
     "by": "id",
     "value": "text_max_scene_reached"

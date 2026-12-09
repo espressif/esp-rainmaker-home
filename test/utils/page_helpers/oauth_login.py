@@ -611,7 +611,7 @@ class OauthLogin(BasePage):
         self._submit_web_field(field, next_buttons)
 
     def _submit_web_field(self, field, next_buttons):
-        """Submit the form from a filled web field, tapping a submit button if the keyboard stays."""
+        """Submit the form from its focused field with the keyboard's return key; tap the button if the form is still there."""
         if self.platform == "android":
             self.driver.press_keycode(66)
             time.sleep(1.5)
@@ -905,9 +905,11 @@ class OauthLogin(BasePage):
         """Type the account into the sign-in form, submit it, and wait until the page hands back to the app."""
         logger.info("Signing in on the Espressif page as %s", email)
         self._dismiss_ios_password_autofill()
-        email_field = self._espressif_text_fields()[0]
-        self._fill_web_field(email_field, email)
-        self._type_password_and_submit(self._espressif_password_field(), password, (ESPRESSIF_SIGN_IN,))
+        if self.platform == "ios":
+            self._ios_fill_espressif_form(email, password, 1, (ESPRESSIF_SIGN_IN,))
+        else:
+            self._fill_web_field(self._espressif_text_fields()[0], email)
+            self._type_and_submit(self._espressif_password_field(), password, (ESPRESSIF_SIGN_IN,))
         return self._wait_auth_surface_closed("Espressif sign-in", timeout)
 
     def perform_espressif_sign_up(self, email, password, timeout=180):
@@ -921,13 +923,13 @@ class OauthLogin(BasePage):
             raise RuntimeError("No 'Create an account' link on the Espressif sign-in page")
         self._wait_for(lambda: len(self._espressif_secure_fields()) >= 2, 15,
                                 "Espressif sign-up form did not open")
-        self._fill_web_field(self._espressif_text_fields()[0], email)
-        password_field, confirm_field = self._espressif_secure_fields()[:2]
         if self.platform == "ios":
-            self._type_ios_password(password_field, password)
+            self._ios_fill_espressif_form(email, password, 2, (ESPRESSIF_CREATE_ACCOUNT_SUBMIT,))
         else:
+            self._fill_web_field(self._espressif_text_fields()[0], email)
+            password_field, confirm_field = self._espressif_secure_fields()[:2]
             self._fill_web_field(password_field, password)
-        self._type_password_and_submit(confirm_field, password, (ESPRESSIF_CREATE_ACCOUNT_SUBMIT,))
+            self._type_and_submit(confirm_field, password, (ESPRESSIF_CREATE_ACCOUNT_SUBMIT,))
 
         self._wait_for(lambda: self._text_visible((ESPRESSIF_VERIFY_HEADING,), timeout=1), 30,
                        "Espressif page did not ask for the verification code")
@@ -941,6 +943,32 @@ class OauthLogin(BasePage):
         self._wait_for(lambda: bool(self._espressif_secure_fields()), 15,
                        "Espressif sign-in form did not come back after sign-up")
         return self.perform_espressif_sign_in(email, password, timeout=timeout)
+
+    def _ios_fill_espressif_form(self, email, password, secure_inputs, submit_buttons):
+        """Fill the email and password inputs of the Espressif page, moving focus with Tab, and submit."""
+        field = self._espressif_text_fields()[0]
+        self._fill_web_field(field, email)
+        for index in range(secure_inputs):
+            field = self._tab_to_secure_field(field, index)
+            field.send_keys(password)
+        typed_email = self._espressif_text_fields()[0].get_attribute("value") or ""
+        typed_secure = [len(el.get_attribute("value") or "") for el in self._espressif_secure_fields()[:secure_inputs]]
+        if typed_email != email or typed_secure != [len(password)] * secure_inputs:
+            raise RuntimeError(
+                f"Espressif page holds an email of {len(typed_email)} characters (typed {len(email)}) and password inputs of "
+                f"{typed_secure} characters (typed {len(password)})")
+        self._submit_web_field(field, submit_buttons)
+
+    def _tab_to_secure_field(self, field, index, timeout=5):
+        """Press Tab in `field` and return the page's password input number `index` once it holds the keyboard focus."""
+        field.send_keys("\t")
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            fields = self._espressif_secure_fields()
+            if len(fields) > index and self.driver.switch_to.active_element.rect == fields[index].rect:
+                return fields[index]
+            time.sleep(0.3)
+        raise RuntimeError(f"Tab did not move the keyboard focus to password input {index + 1} on the Espressif page")
 
     def _espressif_text_fields(self):
         """Visible plain text inputs on the page (email, code), top to bottom."""
@@ -989,20 +1017,6 @@ class OauthLogin(BasePage):
         self.click("accessibility_id", IOS_AUTOFILL_CLOSE_BUTTON, timeout=3)
         time.sleep(1)
         return True
-
-    def _type_password_and_submit(self, field, password, next_buttons):
-        """Type a password into the Espressif page and submit the form."""
-        if self.platform != "ios":
-            self._type_and_submit(field, password, next_buttons)
-            return
-        self._type_ios_password(field, password)
-        self._submit_web_field(field, next_buttons)
-
-    def _type_ios_password(self, field, password):
-        """Type a password on iOS and check it landed. The keyboard's accessory bar can
-        cover the field, so a tap on it leaves focus where it was; close the keyboard first."""
-        self._hide_web_keyboard()
-        self._ios_type(field, password)
 
     def _fill_web_field(self, field, text):
         """Replace a web input's value; the page can prefill the email between screens."""
