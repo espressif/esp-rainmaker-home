@@ -837,6 +837,43 @@ def then_login_screen(helper):
     assert helper.login.check_screen_displayed(timeout=7), "Login screen is not displayed"
 
 
+@when("user opens the Espressif sign-in page")
+def open_espressif_page(helper):
+    helper.oauth_login.open_espressif_sign_in()
+
+
+@when(parsers.parse('user taps the "{provider}" login button'))
+def tap_provider_button(helper, provider):
+    helper.oauth_login.tap_provider(provider)
+
+
+@then(parsers.parse('the "{provider}" auth page should open'))
+def auth_page_should_open(helper, provider):
+    assert helper.oauth_login.wait_for_auth_page(provider), f"{provider} auth page did not open"
+
+
+@when("user cancels the third-party login")
+def cancel_third_party_login(helper):
+    helper.oauth_login.cancel_auth()
+
+
+@when("user logs out of the app")
+def logout_of_app(helper):
+    helper.oauth_login._ios_dismiss_local_network_dialog()
+    helper.login.logout_to_login_screen()
+
+
+@when("user restarts the app")
+def restart_app(helper):
+    """Reopen the app and wait until it shows login or home."""
+    helper.login.relaunch_app()
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        if helper.login.check_screen_displayed(timeout=1) or helper.home.check_screen_displayed(timeout=1):
+            return
+    raise AssertionError("Neither login nor home shown within 30s of reopening the app")
+
+
 def _get_model_index_based_port(model: str, base_port: int = 4444, port_increment: int = 1000) -> int:
     """Assign port based on model's index in mobiles.yaml configuration"""
     try:

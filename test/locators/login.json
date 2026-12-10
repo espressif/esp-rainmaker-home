@@ -86,7 +86,7 @@
   },
   "own_platform_button": {
     "by": "id",
-    "value": "landing_option_own_deployment",
+    "value": "button_landing_option_own_deployment",
     "text": "Private deployment"
   },
   "landing_back_button": {
@@ -100,5 +100,19 @@
   "deployment_banner_change": {
     "by": "id",
     "value": "text_deployment_banner_change"
+  },
+  "terms_checkbox": {
+    "by": "id",
+    "value": "checkbox_terms_consent"
+  },
+  "sso_button": {
+    "by": "id",
+    "value": "button_login_sso",
+    "text": "Sign in with Espressif"
+  },
+  "sso_other_account_link": {
+    "by": "id",
+    "value": "link_login_sso_use_different_account",
+    "text": "Use another account"
   }
 }

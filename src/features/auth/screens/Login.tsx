@@ -24,9 +24,9 @@ import { useTranslation } from "react-i18next";
 import { globalStyles } from "@shared/theme/globalStyleSheet";
 import { tokens } from "@shared/theme/tokens";
 
-import { useLogin } from "@features/auth/hooks";
+import { useLogin, useSignInTerms } from "@features/auth/hooks";
 import { getAuthAllowedUsernameTypes } from "@features/auth/utils/authHelper";
-import { getEnabledOAuthProviders } from "@/config/features.config";
+import { getEnabledOAuthProviders, isEspSsoSignIn } from "@config/features.config";
 import { isCnRegion } from "@config/region.config";
 import { DEPLOYMENT_KIND, useDeploymentBranding } from "@features/landing";
 
@@ -37,7 +37,11 @@ import {
   Logo,
   ConfirmationDialog,
 } from "@shared/components";
-import { OAuthLoadingOverlay, AppVersionText } from "@features/auth/components";
+import {
+  AppVersionText,
+  ConsentCheckbox,
+  OAuthLoadingOverlay,
+} from "@features/auth/components";
 import { testProps } from "@shared/utils/testProps";
 import {
   AUTO_COMPLETE_PASSWORD,
@@ -45,6 +49,7 @@ import {
   IMPORTANT_FOR_AUTOFILL_YES,
   OAUTH_PROVIDER_APPLE,
   OAUTH_PROVIDER_GOOGLE,
+  OAUTH_PROVIDER_ESP_SSO,
   OAUTH_PROVIDER_WECHAT,
   TEXT_CONTENT_TYPE_PASSWORD,
   TEXT_CONTENT_TYPE_USERNAME,
@@ -118,6 +123,37 @@ export function LoginScreen() {
   const { currentDeploymentKind, deploymentLabel, deploymentLogo } =
     useDeploymentBranding();
 
+  // With the ESP SSO provider, its two buttons replace the credential form,
+  // forgot-password, the other providers and sign-up.
+  const showEspressifSignIn = isEspSsoSignIn();
+
+  // Espressif's terms tick, on the RainMaker Neo deployment only.
+  const {
+    showTermsTick,
+    showAnotherAccount,
+    isTicked: isTermsTicked,
+    canSignIn,
+    toggleTick: toggleTermsTick,
+    saveTermsAccepted,
+  } = useSignInTerms(
+    showEspressifSignIn && currentDeploymentKind === DEPLOYMENT_KIND.RMNEO,
+  );
+
+  /**
+   * Opens the Espressif sign-in page; saves the terms acceptance once signed in.
+   * `askForAccount` sends prompt=login, so the page asks for the account even
+   * when the browser remembers one (first sign-in and "Use another account").
+   */
+  const signInWithEspressif = async (askForAccount: boolean) => {
+    const signedIn = await oauthLogin(
+      OAUTH_PROVIDER_ESP_SSO,
+      askForAccount ? { forceReauth: true } : undefined,
+    );
+    if (signedIn) {
+      await saveTermsAccepted();
+    }
+  };
+
   const usernameFieldProps = useMemo(() => {
     const allowsPhone = getAuthAllowedUsernameTypes().includes("phone");
     return {
@@ -185,8 +221,8 @@ export function LoginScreen() {
           {/* ESP RainMaker Neo accepts existing ESP RainMaker accounts; say so
               before the user assumes they need to sign up again. Sits last so
               it reads as help for the fields below rather than competing with
-              the brand lockup. */}
-          {currentDeploymentKind === DEPLOYMENT_KIND.RMNEO && (
+              the brand lockup. Hidden under SSO — there is nothing to type. */}
+          {currentDeploymentKind === DEPLOYMENT_KIND.RMNEO && !showEspressifSignIn && (
             <Text
               {...testProps("text_neo_credentials_hint")}
               style={globalStyles.deploymentHint}
@@ -199,7 +235,42 @@ export function LoginScreen() {
             style={globalStyles.inputContainer}
             {...testProps("view_input_login")}
           >
-            {!hideCredentialLogin && (
+            {showEspressifSignIn && (
+              <>
+                {showTermsTick && (
+                  <ConsentCheckbox
+                    checked={isTermsTicked}
+                    onToggle={toggleTermsTick}
+                    consentText={t("auth.login.ssoTermsText")}
+                    termsLabel={t("layout.shared.termsOfUse")}
+                    andLabel={t("auth.signup.consentAnd")}
+                    privacyLabel={t("layout.shared.privacyPolicy")}
+                  />
+                )}
+                <Button
+                  label={t("auth.login.ssoButton")}
+                  disabled={pendingOAuthProvider !== null || !canSignIn}
+                  isLoading={pendingOAuthProvider === OAUTH_PROVIDER_ESP_SSO}
+                  onPress={() => signInWithEspressif(showTermsTick)}
+                  style={globalStyles.signInButton}
+                  qaId="button_login_sso"
+                />
+                {showAnotherAccount && (
+                  <TouchableOpacity
+                    onPress={() => signInWithEspressif(true)}
+                    disabled={pendingOAuthProvider !== null}
+                    style={globalStyles.ssoOtherAccountButton}
+                    {...testProps("link_login_sso_use_different_account")}
+                  >
+                    <Text style={globalStyles.ssoOtherAccountText}>
+                      {t("auth.login.ssoUseDifferentAccount")}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </>
+            )}
+
+            {!showEspressifSignIn && !hideCredentialLogin && (
               <>
                 <Input
                   key={`login-email-${authFieldsKey}-${usernameParam || "n"}`}
@@ -260,7 +331,7 @@ export function LoginScreen() {
               </>
             )}
 
-            {!hideCredentialLogin && (
+            {!showEspressifSignIn && !hideCredentialLogin && (
               <TouchableOpacity
                 {...testProps("button_forgot_password")}
                 onPress={forgotPwd}
@@ -275,7 +346,7 @@ export function LoginScreen() {
             )}
           </View>
 
-          {ENABLED_OAUTH_PROVIDERS.length > 0 &&
+          {!showEspressifSignIn && ENABLED_OAUTH_PROVIDERS.length > 0 &&
             (hideCredentialLogin ? (
               // CN / OAuth-only: providers are the primary login, shown as
               // full-width tiles (icon + label + chevron) under a heading.
@@ -383,7 +454,7 @@ export function LoginScreen() {
               </>
             ))}
 
-              {!hideCredentialLogin && (
+              {!showEspressifSignIn && !hideCredentialLogin && (
                 <TouchableOpacity
                   {...testProps("button_signup")}
                   onPress={() => router.push("/(auth)/Signup")}

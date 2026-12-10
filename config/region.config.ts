@@ -159,6 +159,25 @@ export interface RegionRmneoSdkConfig {
   userApiBase?: string;
   awsRegion?: string;
   iotEndpoint?: string;
+  oauthConfig?: RegionRmneoOauthConfig;
+}
+
+/**
+ * Neo SDK `oauthConfig` values for the built-in RainMaker Neo.
+ */
+export interface RegionRmneoOauthConfig {
+  authorizeUrl?: string;
+  tokenUrl?: string;
+  revokeUrl?: string;
+  clientId?: string;
+  /** The app's OAuth redirect for this region (`THIRD_PARTY_AUTH_REDIRECT_URL`). */
+  redirectUri?: string;
+  /** The web build's client id (`ESP_SSO_WEB_CLIENT_ID`). */
+  webClientId?: string;
+  /** The web build's OAuth redirect (`ESP_SSO_WEB_REDIRECT_URL`). */
+  webRedirectUri?: string;
+  scopes?: string;
+  resource?: string;
 }
 
 export interface RegionWebsiteLinks {

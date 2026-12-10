@@ -38,18 +38,6 @@ def restore_login_state(helper, login_session_state):
     except Exception as error:
         logger.warning("Post-scenario logout failed: %s", error)
 
-@when(parsers.parse('user taps the "{provider}" login button'))
-def tap_provider_button(helper, provider):
-    helper.oauth_login.tap_provider(provider)
-
-@then(parsers.parse('the "{provider}" auth page should open'))
-def auth_page_should_open(helper, provider):
-    assert helper.oauth_login.wait_for_auth_page(provider), f"{provider} auth page did not open"
-
-@when("user cancels the third-party login")
-def cancel_third_party_login(helper):
-    helper.oauth_login.cancel_auth()
-
 @when(parsers.parse('user completes "{provider}" authentication'))
 def complete_authentication(helper, provider, oauth_user_resolver):
     account = oauth_user_resolver(provider, helper.driver._test_info.get("platform"))
@@ -57,8 +45,3 @@ def complete_authentication(helper, provider, oauth_user_resolver):
                                     totp_secret=account.get("totp_secret"),
                                     device_account=account.get("device_account"))
     assert helper.oauth_login.wait_for_login_completion(), "Home screen not displayed after oauth login"
-
-@when("user logs out of the app")
-def logout_of_app(helper):
-    helper.oauth_login._ios_dismiss_local_network_dialog()
-    helper.login.logout_to_login_screen()

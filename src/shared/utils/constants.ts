@@ -228,6 +228,8 @@ export const ESP_TOKEN_ERROR_SESSION_LOST_CODES: readonly string[] = [
   "MISSING_REFRESH_TOKEN",
 ];
 export const OAUTH_CANCELLED_ERROR_TAG = "OAUTH_CANCELLED";
+// OIDC `prompt` value that makes the sign-in page ask for the account again.
+export const OAUTH_PROMPT_LOGIN = "login";
 export const OAUTH_NO_BROWSER_FOUND_ERROR_TAG = "NO_BROWSER_FOUND";
 // Rejection code the native Google modules raise when the user dismisses the
 // account picker. It reaches the login flow unchanged (adapter -> SDK), so the
@@ -244,6 +246,13 @@ export const APPLE_SIGN_IN_CANCELLED_ERROR_TAG = "APPLE_SIGN_IN_CANCELLED";
 export const OAUTH_PROVIDER_GOOGLE = "google";
 export const OAUTH_PROVIDER_APPLE = "signinwithapple";
 export const OAUTH_PROVIDER_WECHAT = "wechat";
+// OAuth provider key of the RainMaker Neo stack (see `getSdkOAuthProviders`).
+// The Neo adaptor ignores it.
+export const OAUTH_PROVIDER_ESP_SSO = "esp_sso";
+/** OAuth providers whose accounts keep a password that Change password can update. */
+export const OAUTH_PROVIDERS_WITH_ACCOUNT_PASSWORD: readonly string[] = [
+  OAUTH_PROVIDER_ESP_SSO,
+];
 
 // APP LIFECYCLE
 export const APP_STATE_ACTIVE = "active";
@@ -251,6 +260,14 @@ export const APP_STATE_INACTIVE = "inactive";
 export const APP_STATE_BACKGROUND = "background";
 export const OAUTH_APP_RESUME_CHECK_DELAY_MS = 1000;
 export const OAUTH_APP_RESUME_CANCEL_GRACE_PERIOD_MS = 4000;
+// Web sign-in popup and its callback page (`public/oauth-callback.html`)
+export const OAUTH_CALLBACK_MESSAGE_TYPE = "esp-oauth-callback";
+export const OAUTH_POPUP_CLOSED_CHECK_MS = 500;
+export const OAUTH_POPUP_TIMEOUT_MS = 10 * 60 * 1000;
+export const OAUTH_POPUP_BLOCKED_ERROR =
+  "Sign-in failed: the sign-in window was blocked";
+export const OAUTH_POPUP_TIMEOUT_ERROR =
+  "Sign-in failed: the sign-in window timed out";
 
 // KEYBOARD EVENTS
 export const KEYBOARD_DID_SHOW = "keyboardDidShow";

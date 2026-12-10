@@ -5,6 +5,7 @@
  */
 
 import Joi from "joi";
+import { normalizeScannedOauthConfig } from "./scannedOauthConfig";
 import type { ScannedConfigPayload } from "@config/runtime.config";
 import {
   ESPRMNeo_BASE_SDK_ID,
@@ -47,6 +48,15 @@ const ESPRMNEO_BASE_CONFIG_SCHEMA = Joi.object({
   awsRegion: Joi.string().min(1).required(),
   iotEndpoint: Joi.string().min(1).required(),
   dashboardUrl: Joi.string().uri({ scheme: ["https"] }).optional(),
+  oauthConfig: Joi.object({
+    authorizeUrl: Joi.string().uri({ scheme: ["https"] }).required(),
+    tokenUrl: Joi.string().uri({ scheme: ["https"] }).required(),
+    revokeUrl: Joi.string().uri({ scheme: ["https"] }).required(),
+    clientId: Joi.string().min(1).required(),
+    resource: Joi.string().uri({ scheme: ["https"] }).optional(),
+  })
+    .unknown(false)
+    .optional(),
 })
   .required()
   .unknown(false);
@@ -137,6 +147,7 @@ function normalizeScannedNeoConfig(
     iotEndpoint: config.iotEndpoint,
     // Whitelisted explicitly: anything not named here is dropped before Joi.
     dashboardUrl: config.dashboardUrl,
+    oauthConfig: normalizeScannedOauthConfig(config.oauthConfig),
   };
 }
 

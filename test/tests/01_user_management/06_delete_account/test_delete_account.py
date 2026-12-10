@@ -50,10 +50,7 @@ def on_delete_account_screen(
     helper.login.last_login_email = email
     helper.delete_account.last_delete_email = email
 
-    assert helper.home.check_screen_displayed(timeout=10), "Home screen is not displayed"
-    helper.home.click("user_button")
-    helper.user.click("settings_button")
-    helper.settings.click("account_security_item")
+    helper.user.open_account_security()
     helper.account_security.click("delete_account_button")
     assert helper.delete_account.check_screen_displayed(), "Delete account screen is not displayed"
 

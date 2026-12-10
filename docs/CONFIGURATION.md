@@ -99,6 +99,21 @@ The active SDK and its API endpoints are **region config**: they live in the com
 
 The `RMNEO_*` endpoint set follows the same pattern. These are embedded as `extra.regionConfigs.{global,cn}` and resolved by `config/sdk.config.ts` via `getRegionConfig()` at startup — there is **no fallback** to legacy top-level keys; a missing region block fails fast.
 
+Espressif SSO ("Sign in with Espressif" on the built-in RainMaker Neo) is part of the Neo SDK config: `rmneoSdk.oauthConfig`, passed to the SDK as `oauthConfig`. It shows when `ENABLE_THIRD_PARTY_AUTH` is on and the authorize, token and revoke URLs and the client id are set; otherwise Neo keeps the email and password form. The redirect is `THIRD_PARTY_AUTH_REDIRECT_URL`.
+
+| Variable                | Description                              | Global value                                   | CN value |
+| ----------------------- | ---------------------------------------- | ---------------------------------------------- | -------- |
+| `ESP_SSO_AUTHORIZE_URL` | Sign-in page                             | `https://sso.espressif.com/oauth2/authorize`   | blank    |
+| `ESP_SSO_TOKEN_URL`     | Token endpoint                           | `https://sso.espressif.com/oauth2/token`       | blank    |
+| `ESP_SSO_REVOKE_URL`    | Revoke endpoint, used at logout          | `https://sso.espressif.com/oauth2/revoke`      | blank    |
+| `ESP_SSO_CLIENT_ID`     | OAuth client id of the app               | `rainmaker-neo-home-app-client`                | blank    |
+| `ESP_SSO_WEB_CLIENT_ID` | OAuth client id of the web build         | `rainmaker-neo-home-web-client`                | blank    |
+| `ESP_SSO_WEB_REDIRECT_URL` | Redirect of the web build             | `…/web/prod/global/oauth-callback.html`        | blank    |
+| `ESP_SSO_SCOPES`        | Requested scopes (must include `openid`) | `openid email profile phone`                   | same     |
+| `ESP_SSO_RESOURCE`      | API the tokens are for                   | `https://api.neo.rainmaker.espressif.com`      | blank    |
+
+On web, `getNeoOauthConfig()` uses `ESP_SSO_WEB_CLIENT_ID` and `ESP_SSO_WEB_REDIRECT_URL` in place of the app's client id and redirect, and opens the sign-in page in a popup. The redirect page is `public/oauth-callback.html`, uploaded by `deploy:web`. A scanned private deployment keeps the email and password form on web, and the region's Classic providers are not shown on web.
+
 ---
 
 ### Feature Flags

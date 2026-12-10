@@ -20,12 +20,18 @@ class Login(PasswordFormPage):
         self.platform_kind = "rm"
     
     def check_screen_displayed(self, timeout=2):
-        """Check if login screen is displayed"""
+        """Check if login screen is displayed: the email and password form, or "Sign in with Espressif" (Neo)."""
         try:
-            return (self.is_visible("login_button", timeout=timeout, poll=0.2))
+            if self.is_visible("login_button", timeout=timeout, poll=0.2):
+                return True
+            return self.is_sso_login(timeout=0.5)
         except Exception as e:
             logger.warning(f"Login screen not displayed: {e}")
             return False
+
+    def is_sso_login(self, timeout=2):
+        """True when the login screen shows "Sign in with Espressif" instead of the email and password form."""
+        return self.is_visible("sso_button", timeout=timeout, poll=0.2)
 
     def dismiss_landing_if_shown(self, platform_kind=None, timeout=90):
         """Pick the deployment's platform on the landing screen (rm -> Classic, rmneo -> Neo); polls the first-launch splash until landing, login or home settles.
@@ -64,6 +70,12 @@ class Login(PasswordFormPage):
                 self.click(option, timeout=5)
         raise AssertionError("Login screen did not appear after selecting the landing platform")
 
+    def tick_sso_terms_if_shown(self):
+        """Tick the terms box above "Sign in with Espressif"; it shows until the terms are accepted once for the deployment."""
+        if self.is_visible("terms_checkbox", timeout=1) and not self.is_enabled("sso_button"):
+            logger.info("Terms box shown on the sign-in screen; ticking it")
+            self.click("terms_checkbox", timeout=5)
+
     def is_login_button_enabled(self):
         """Check if login button is enabled"""
         try:
@@ -77,6 +89,12 @@ class Login(PasswordFormPage):
         
         if not self.check_screen_displayed():
             raise Exception("Not on login screen")
+
+        if self.is_sso_login(timeout=1):
+            oauth = self.get_other_page_helper('oauth_login')
+            oauth.open_espressif_sign_in()
+            oauth.perform_espressif_sign_in(email, password)
+            return self
 
         perms = self.get_other_page_helper('permissions')
         if perms.any_system_alert_present(timeout=1):
@@ -104,6 +122,16 @@ class Login(PasswordFormPage):
     def validate_screen_elements(self, include_third_party=True):
         """Validate all expected elements are present on login screen (neo has no third-party login block)."""
         logger.info("Validating login screen elements")
+
+        if self.is_sso_login(timeout=5):
+            # First sign-in on the deployment: the terms tick; after a logout: "Use another account".
+            second = "terms_checkbox" if self.is_visible("terms_checkbox", timeout=2) else "sso_other_account_link"
+            required_elements = ["logo", "sso_button", second, "app_version_text"]
+            missing_elements = [e for e in required_elements if not self.is_visible(e, timeout=5)]
+            if missing_elements:
+                raise Exception(f"Missing login screen elements: {missing_elements}")
+            logger.info("All Sign in with Espressif login elements validated successfully")
+            return True
 
         required_elements = [
             "logo",
@@ -155,12 +183,9 @@ class Login(PasswordFormPage):
         state = _settle(20)
         if state == "stuck":
             # A failed prior run can leave the app mid-flow; restart it for a clean state.
-            bundle = self.driver.capabilities.get("bundleId") or self.driver.capabilities.get("appPackage") or "com.espressif.nova"
-            logger.warning("Neither login nor home visible after 20s; restarting %s", bundle)
+            logger.warning("Neither login nor home visible after 20s; restarting the app")
             try:
-                self.driver.terminate_app(bundle)
-                time.sleep(2)
-                self.driver.activate_app(bundle)
+                self.relaunch_app()
             except Exception as error:
                 logger.warning("App restart failed: %s", error)
             if perms.any_system_alert_present(timeout=1):
@@ -172,6 +197,25 @@ class Login(PasswordFormPage):
             self.logged_in_on_entry = False
         else:
             self.logged_in_on_entry = logged_in
+        return self
+
+    def relaunch_app(self):
+        """Close the app and open it again, like a person reopening it."""
+        bundle = (self.driver.capabilities.get("bundleId")
+                  or self.driver.capabilities.get("appPackage")
+                  or "com.espressif.nova")
+        self.driver.terminate_app(bundle)
+        time.sleep(2)
+        self.driver.activate_app(bundle)
+
+    def switch_deployment(self, platform_kind):
+        """Open the deployment choice from the login screen and pick the platform (rm -> Classic, rmneo -> Neo)."""
+        assert self.check_screen_displayed(timeout=10), "Not on the login screen"
+        self.click("deployment_banner_button", timeout=5)
+        if not self.is_visible("landing_view", timeout=10):
+            raise AssertionError("Landing did not open from the change deployment link")
+        if not self.dismiss_landing_if_shown(platform_kind):
+            raise AssertionError(f"Login screen did not settle after picking the {platform_kind} deployment")
         return self
 
     def logout_to_login_screen(self):

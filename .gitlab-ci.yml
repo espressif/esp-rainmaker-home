@@ -47,18 +47,13 @@ workflow:
       aws sts get-caller-identity
 
 
-# Deployment/SDK select (orthogonal to the region APP_FLAVOR global/cn): ACTIVE_SDK (build) + DEPLOYMENT (test) from the commit TITLE only — the word "neo" or "rmneo" (any case, also "rm-neo"/"rm_neo", e.g. "[RMNeo]", "RMNEO:", "RainMaker Neo") -> rmneo, else rm; plus the word "matter" in the title builds the Neo Matter SDK so the Matter suites run on Neo. Whole words only: the body, and words or identifiers that merely contain the letters (esprmneoUser, sidewalk_for_neo, neon, simultaneous), are ignored. A preset ACTIVE_SDK/DEPLOYMENT CI/CD variable overrides.
+# Deployment/SDK select (orthogonal to the region APP_FLAVOR global/cn): ACTIVE_SDK (build) + DEPLOYMENT (test) from the commit TITLE only — the word "neo" or "rmneo" (any case, also "rm-neo"/"rm_neo", e.g. "[RMNeo]", "RMNEO:", "RainMaker Neo") -> rmneo with the Neo Matter SDK, else rm with the RainMaker Matter SDK. Whole words only: the body, and words or identifiers that merely contain the letters (esprmneoUser, sidewalk_for_neo, neon, simultaneous), are ignored. A preset ACTIVE_SDK/DEPLOYMENT CI/CD variable overrides.
 .select_deployment:
   script:
     - |
       _sel_title="${CI_COMMIT_TITLE:-}"
       if printf '%s' "${_sel_title}" | grep -qiE '(^|[^[:alnum:]_])(rm[ _-]?)?neo([^[:alnum:]_]|$)'; then
-        _sel_dep="rmneo"
-        if printf '%s' "${_sel_title}" | grep -qiE '(^|[^[:alnum:]_])matter([^[:alnum:]_]|$)'; then
-          _sel_sdk="rainmaker-neo-matter-sdk"
-        else
-          _sel_sdk="rainmaker-neo-base-sdk"
-        fi
+        _sel_sdk="rainmaker-neo-matter-sdk"; _sel_dep="rmneo"
       else
         _sel_sdk="rainmaker-matter-sdk"; _sel_dep="rm"
       fi

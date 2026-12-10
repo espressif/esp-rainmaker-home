@@ -11,7 +11,7 @@ from utils.common_utils import normalize_input
 from utils.registered_user_resolver import deployment_type
 
 logger = logging.getLogger(__name__)
-pytestmark = pytest.mark.regression
+pytestmark = [pytest.mark.regression, pytest.mark.app_password_form]
 
 scenarios('signup.feature')
 

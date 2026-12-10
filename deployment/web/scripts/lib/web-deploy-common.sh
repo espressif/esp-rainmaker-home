@@ -399,6 +399,11 @@ publish_web_cdn_pointers() {
     "s3://${bucket}/${region_prefix}/latest/index.html" \
     --content-type "text/html; charset=utf-8" \
     --cache-control "max-age=60, must-revalidate"
+  # OAuth redirect page of the web sign-in client: a fixed path for every version.
+  aws s3 cp "${ROOT}/public/oauth-callback.html" \
+    "s3://${bucket}/${region_prefix}/oauth-callback.html" \
+    --content-type "text/html; charset=utf-8" \
+    --cache-control "max-age=60, must-revalidate"
   aws s3 cp "${WEB_POINTER_HISTORY}" "s3://${bucket}/${region_prefix}/history.jsonl"
   aws s3 cp "${WEB_POINTER_VERSION_META}" "s3://${bucket}/${region_prefix}/version-meta.json"
   aws s3 cp "${WEB_POINTER_VERSION_MANIFEST}" "s3://${bucket}/web/version-manifest.json"

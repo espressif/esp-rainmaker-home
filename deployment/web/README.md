@@ -23,6 +23,7 @@ s3://$APP_ASSETS_S3_BUCKET/
 │   │   │   ├── latest/
 │   │   │   │   ├── manifest.json      ← mutable pointer
 │   │   │   │   └── index.html         ← bounce: fetch manifest → version URL
+│   │   │   ├── oauth-callback.html    ← web sign-in redirect page
 │   │   │   ├── history.jsonl          ← append-only deploy log
 │   │   │   └── version-meta.json      ← per-version provenance
 │   │   └── cn/
@@ -43,6 +44,10 @@ Asset paths in HTML/JS are rewritten to `/web/<env>/<region>/<version>/…` so a
 | `…/web/prod/global/latest/embed` | `…/web/prod/global/<semver>/embed` |
 
 CloudFront must rewrite those `latest` paths to `latest/index.html` (see SPA function below). After changing the function source, re-run `./deployment/web/scripts/apply-web-spa-cloudfront-function.sh`.
+
+### Web sign-in callback
+
+Sign in with Espressif on web opens the sign-in page in a popup. The page redirects to **`oauth-callback.html`**, which sends its URL back to the app window and closes. Deploy uploads it from `public/oauth-callback.html` to `…/web/<env>/<region>/oauth-callback.html`, outside the version folder, so the redirect registered for the web OAuth client stays the same for every release. The web build reads that redirect from `ESP_SSO_WEB_REDIRECT_URL` in the region env file.
 
 ### SPA routing on CloudFront (required)
 

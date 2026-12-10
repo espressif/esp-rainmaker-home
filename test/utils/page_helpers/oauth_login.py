@@ -43,6 +43,19 @@ GOOGLE_PLAY_SERVICES = "com.google.android.gms"
 GOOGLE_ACCOUNT_NAME = f"{GOOGLE_PLAY_SERVICES}:id/account_name"
 GOOGLE_CONSENT_AGREE = f"{GOOGLE_PLAY_SERVICES}:id/agree_and_share_button"
 
+# Espressif sign-in page (RainMaker Neo): link, button and heading texts.
+ESPRESSIF_SIGN_IN = "Sign in"
+ESPRESSIF_CREATE_ACCOUNT_LINK = "Create an account"
+ESPRESSIF_CREATE_ACCOUNT_SUBMIT = "Create account"
+ESPRESSIF_VERIFY_HEADING = "Verify your account"
+ESPRESSIF_CODE_SUBMIT = "Continue"
+ESPRESSIF_VERIFIED_TEXT = "Your account is verified"
+
+# iOS Password AutoFill sheet that covers a web form when the phone has a saved password.
+IOS_AUTOFILL_FILL_BUTTON = "FillPasswordButton"
+IOS_AUTOFILL_CLOSE_BUTTON = "xmark"
+IOS_KEYBOARD_DONE = "Done"
+
 AUTH_PAGE_MARKERS = (
     "Choose an account",
     "Sign in with",
@@ -595,6 +608,10 @@ class OauthLogin(BasePage):
             if self._dismiss_google_passkey():
                 field = self._find_text_field() or field
             field.send_keys(text)
+        self._submit_web_field(field, next_buttons)
+
+    def _submit_web_field(self, field, next_buttons):
+        """Submit the form from a filled web field, tapping a submit button if the keyboard stays."""
         if self.platform == "android":
             self.driver.press_keycode(66)
             time.sleep(1.5)
@@ -847,3 +864,185 @@ class OauthLogin(BasePage):
             if self._text_visible((marker,), timeout=0):
                 return marker
         return None
+
+    # ── Sign in with Espressif (RainMaker Neo) ────────────────────────────────
+    # The hosted page has one form per screen: sign in (email, password), create
+    # an account (email, password, confirm password), then a six-digit code.
+
+    def open_espressif_sign_in(self, another_account=True, timeout=45):
+        """Open the Espressif sign-in page from the Neo login screen; "Use another account" sends prompt=login, so the page always asks for the account.
+
+        A first sign-in on the deployment shows the terms tick and only "Sign in with Espressif", which also sends prompt=login.
+        """
+        login = self.get_other_page_helper('login')
+        perms = self.get_other_page_helper('permissions')
+        if perms.any_system_alert_present(timeout=2):
+            perms.handle_all_permissions(action="allow", timeout=5)
+        self._ios_dismiss_local_network_dialog()
+        assert login.is_sso_login(timeout=5), "Not on the Sign in with Espressif login screen"
+        login.tick_sso_terms_if_shown()
+        if another_account and not login.is_visible("sso_other_account_link", timeout=2):
+            logger.info("First sign-in on this deployment: only Sign in with Espressif is shown")
+            another_account = False
+        login.click("sso_other_account_link" if another_account else "sso_button")
+        if self.platform == "ios":
+            self._ios_consent("Continue", timeout=10)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if self._dismiss_chrome_first_run():
+                continue
+            if self.platform == "ios":
+                self._ios_consent("Continue", timeout=1)
+                self._dismiss_ios_password_autofill()
+            self._assert_no_redirect_chooser()
+            if self._espressif_secure_fields():
+                logger.info("Espressif sign-in page is displayed")
+                return self
+            time.sleep(0.5)
+        raise RuntimeError(f"Espressif sign-in page did not open within {timeout}s")
+
+    def perform_espressif_sign_in(self, email, password, timeout=90):
+        """Type the account into the sign-in form, submit it, and wait until the page hands back to the app."""
+        logger.info("Signing in on the Espressif page as %s", email)
+        self._dismiss_ios_password_autofill()
+        email_field = self._espressif_text_fields()[0]
+        self._fill_web_field(email_field, email)
+        self._type_password_and_submit(self._espressif_password_field(), password, (ESPRESSIF_SIGN_IN,))
+        return self._wait_auth_surface_closed("Espressif sign-in", timeout)
+
+    def perform_espressif_sign_up(self, email, password, timeout=180):
+        """Create an account on the Espressif page, enter the emailed code, then sign in with it."""
+        from utils.mailosaur_helper import get_verification_code
+
+        logger.info("Creating an account on the Espressif page for %s", email)
+        self._dismiss_ios_password_autofill()
+        self._hide_web_keyboard()
+        if not self._tap_any((ESPRESSIF_CREATE_ACCOUNT_LINK,)):
+            raise RuntimeError("No 'Create an account' link on the Espressif sign-in page")
+        self._wait_for(lambda: len(self._espressif_secure_fields()) >= 2, 15,
+                                "Espressif sign-up form did not open")
+        self._fill_web_field(self._espressif_text_fields()[0], email)
+        password_field, confirm_field = self._espressif_secure_fields()[:2]
+        if self.platform == "ios":
+            self._type_ios_password(password_field, password)
+        else:
+            self._fill_web_field(password_field, password)
+        self._type_password_and_submit(confirm_field, password, (ESPRESSIF_CREATE_ACCOUNT_SUBMIT,))
+
+        self._wait_for(lambda: self._text_visible((ESPRESSIF_VERIFY_HEADING,), timeout=1), 30,
+                       "Espressif page did not ask for the verification code")
+        code = get_verification_code(email)
+        logger.info("Entering the emailed verification code")
+        self._type_and_submit(self._espressif_text_fields()[0], code, (ESPRESSIF_CODE_SUBMIT,))
+
+        self._wait_for(lambda: self._text_visible((ESPRESSIF_VERIFIED_TEXT,), timeout=1), 30,
+                       "Espressif page did not confirm the new account")
+        self._tap_any((ESPRESSIF_SIGN_IN,))
+        self._wait_for(lambda: bool(self._espressif_secure_fields()), 15,
+                       "Espressif sign-in form did not come back after sign-up")
+        return self.perform_espressif_sign_in(email, password, timeout=timeout)
+
+    def _espressif_text_fields(self):
+        """Visible plain text inputs on the page (email, code), top to bottom."""
+        if self.platform == "ios":
+            return self.find_all("ios_web_text_field")
+        fields = []
+        for el in self.find_all("web_edit_text"):
+            try:
+                if el.get_attribute("password") != "true":
+                    fields.append(el)
+            except Exception:
+                continue
+        return fields
+
+    def _espressif_password_field(self, timeout=10):
+        """First password input on the page. On Android the keyboard and the autofill bar
+        above it can take the field out of the page tree, so the keyboard is closed first."""
+        if self.platform == "android":
+            self._hide_web_keyboard()
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            fields = self._espressif_secure_fields()
+            if fields:
+                return fields[0]
+            time.sleep(0.5)
+        raise RuntimeError(f"No password field on the Espressif sign-in page within {timeout}s")
+
+    def _espressif_secure_fields(self):
+        """Visible password inputs on the page, top to bottom."""
+        if self.platform == "ios":
+            return self.find_all("ios_web_secure_field")
+        fields = []
+        for el in self.find_all("web_edit_text"):
+            try:
+                if el.get_attribute("password") == "true":
+                    fields.append(el)
+            except Exception:
+                continue
+        return fields
+
+    def _dismiss_ios_password_autofill(self):
+        """Close iOS's Password AutoFill sheet ("Fill Password"), which covers the page when the phone has a saved password for the site."""
+        if self.platform != "ios" or not self.is_visible("accessibility_id", IOS_AUTOFILL_FILL_BUTTON, timeout=1):
+            return False
+        logger.info("Closing the iOS Password AutoFill sheet")
+        self.click("accessibility_id", IOS_AUTOFILL_CLOSE_BUTTON, timeout=3)
+        time.sleep(1)
+        return True
+
+    def _type_password_and_submit(self, field, password, next_buttons):
+        """Type a password into the Espressif page and submit the form."""
+        if self.platform != "ios":
+            self._type_and_submit(field, password, next_buttons)
+            return
+        self._type_ios_password(field, password)
+        self._submit_web_field(field, next_buttons)
+
+    def _type_ios_password(self, field, password):
+        """Type a password on iOS and check it landed. The keyboard's accessory bar can
+        cover the field, so a tap on it leaves focus where it was; close the keyboard first."""
+        self._hide_web_keyboard()
+        self._ios_type(field, password)
+
+    def _fill_web_field(self, field, text):
+        """Replace a web input's value; the page can prefill the email between screens."""
+        field.click()
+        time.sleep(0.5)
+        try:
+            field.clear()
+        except Exception:
+            pass
+        field.send_keys(text)
+
+    def _hide_web_keyboard(self):
+        """Hide the keyboard the page raises on load, so links under the form can be tapped."""
+        if not self._is_keyboard_shown():
+            return
+        if self.platform == "ios":
+            self._tap_any((IOS_KEYBOARD_DONE,), quiet=True)
+        else:
+            try:
+                self.driver.hide_keyboard()
+            except Exception:
+                pass
+        time.sleep(0.5)
+
+    def _wait_for(self, condition, timeout, message):
+        """Poll `condition` until it is true; raise `message` after `timeout` seconds."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if condition():
+                return True
+            time.sleep(0.5)
+        raise RuntimeError(message)
+
+    def _wait_auth_surface_closed(self, label, timeout):
+        """Wait until the browser tab or sheet has closed and the app owns the screen again."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            self._assert_no_redirect_chooser()
+            if not self._in_auth_surface():
+                logger.info("%s handed back to the app", label)
+                return self
+            time.sleep(1)
+        raise RuntimeError(f"{label} did not hand back to the app within {timeout}s")

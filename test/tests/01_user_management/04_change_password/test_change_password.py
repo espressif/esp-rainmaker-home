@@ -17,16 +17,7 @@ scenarios('change_password.feature')
 
 
 def _open_change_password_screen(helper):
-    assert helper.home.check_screen_displayed(timeout=10), "Home screen is not displayed"
-    helper.home.click("user_button")
-    helper.user.click("settings_button")
-    try:
-        helper.settings.click("account_security_item")
-    except Exception:
-        # On iOS the first tap on the settings gear is sometimes dropped, leaving
-        # the app on the User tab (Settings never opens). Re-open Settings once.
-        helper.user.click("settings_button")
-        helper.settings.click("account_security_item")
+    helper.user.open_account_security()
     helper.account_security.click("change_password_button")
     assert helper.change_password.check_screen_displayed(), "Change password screen is not displayed"
 
@@ -101,6 +92,24 @@ def should_see_error(helper, message):
     error = helper.change_password.get_error_message()
     if message:
         assert error == message, f"Expected error: {message} but found: {error}"
+
+
+@then("the Espressif account warning should be shown")
+def account_warning_shown(helper):
+    assert helper.change_password.is_visible("account_warning_dialog", timeout=5), \
+        "The Espressif account warning did not open"
+
+
+@when("user cancels the Espressif account warning")
+def cancel_account_warning(helper):
+    helper.change_password.click("account_warning_cancel_button", timeout=5)
+
+
+@then("user should still be on the change password screen")
+def still_on_change_password_screen(helper):
+    assert not helper.change_password.is_visible("account_warning_dialog", timeout=2), \
+        "The Espressif account warning is still open"
+    assert helper.change_password.check_screen_displayed(), "Change password screen is not displayed"
 
 
 @then("update password button should be disabled")
