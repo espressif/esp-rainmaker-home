@@ -4,16 +4,14 @@
 // @expo/fingerprint configuration — derives the runtime-version hash for
 // expo-updates under the "fingerprint" policy declared in app.config.ts.
 
-// Strip the resolved runtime-version field from the native config files
-// before hashing. Otherwise writing the fingerprint back into these files
-// (via deployment/ota/scripts/sync-runtime-version.js) would perturb the hash that
-// produced it — a self-referential loop.
+// Strip the resolved runtime-version field before hashing — otherwise
+// writing the hash back into these files (via sync-runtime-version.js)
+// would perturb the hash that produced it.
 //
-// Also strip ANDROID_VERSION_CODE from android/gradle.properties: versionCode
-// is a build-number knob that bumps per OTA / per release and doesn't change
-// the native ABI, so it shouldn't move the fingerprint. Without this elide,
-// every `versionCode` bump in package.json would mint a new runtime version
-// and orphan already-shipped binaries from the OTA they expect.
+// Also strip ANDROID_VERSION_CODE (build-number knob, doesn't affect ABI)
+// and ANDROID_APP_APPLICATION_ID (differs between global/CN flavors but
+// AndroidManifest.xml holds one shared hash) so one OTA bundle serves
+// both flavors and versionCode bumps don't mint new runtime versions.
 const RUNTIME_VERSION_STRIPPERS = {
   'ios/APP/Supporting/Expo.plist': (buf) =>
     buf.replace(
@@ -26,10 +24,15 @@ const RUNTIME_VERSION_STRIPPERS = {
       '$1RUNTIME_VERSION_ELIDED_FOR_FINGERPRINT$2'
     ),
   'android/gradle.properties': (buf) =>
-    buf.replace(
-      /^(ANDROID_VERSION_CODE=).*$/m,
-      '$1VERSION_CODE_ELIDED_FOR_FINGERPRINT'
-    ),
+    buf
+      .replace(
+        /^(ANDROID_VERSION_CODE=).*$/m,
+        '$1VERSION_CODE_ELIDED_FOR_FINGERPRINT'
+      )
+      .replace(
+        /^(ANDROID_APP_APPLICATION_ID=).*$/m,
+        '$1APPLICATION_ID_ELIDED_FOR_FINGERPRINT'
+      ),
 };
 
 /** @type {import('@expo/fingerprint').Config} */

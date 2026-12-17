@@ -27,6 +27,9 @@ workflow:
     - if: $CI_MERGE_REQUEST_ID
     # Main branch — quality-only runs (no MR required).
     - if: '$CI_COMMIT_BRANCH == "main"'
+    # Pre-release branches — fingerprint stamp job keeps the committed
+    # runtime-version hash current on every push.
+    - if: $CI_COMMIT_BRANCH =~ /^pre-release\/.*/
     # Release branches — auto-fire OTA publish and enable manual web publish.
     - if: $CI_COMMIT_BRANCH =~ /^release\/.*/
 
@@ -129,6 +132,51 @@ workflow:
       }
 
 
+# Release-candidate upload guard: HEAD on release/vX.Y.Z must be an MR merge
+# from pre-release/vX.Y.Z with the same version. Catches hand-pushed commits
+# and mismatched-version merges before any build spends runner time.
+.version_match_guard:
+  script:
+    - |
+      set -euo pipefail
+      TARGET_VERSION=${CI_COMMIT_BRANCH#release/v}
+      SOURCE_VERSION=$(git log -1 --pretty=%s | sed -nE "s|^Merge branch .pre-release/v([0-9]+\\.[0-9]+\\.[0-9]+). into .release/v[0-9]+\\.[0-9]+\\.[0-9]+..*$|\\1|p")
+      if [ -z "${SOURCE_VERSION}" ]; then
+        echo "ERROR: HEAD is not a merge commit from pre-release/vX.Y.Z"
+        echo "Commit title: $(git log -1 --pretty=%s)"
+        exit 1
+      fi
+      if [ "${TARGET_VERSION}" != "${SOURCE_VERSION}" ]; then
+        echo "ERROR: Version mismatch — release/v${TARGET_VERSION} received merge from pre-release/v${SOURCE_VERSION}"
+        exit 1
+      fi
+      echo "Version match: release/v${TARGET_VERSION} <- pre-release/v${SOURCE_VERSION}"
+
+
+# Decode the Play service account JSON from a Secure File and export
+# PLAY_SERVICE_ACCOUNT_JSON for fastlane's upload_to_play_store.
+# Self-contained: calls download_secure_files (defined by .env_tools, which
+# must be referenced above this anchor).
+.play_service_account_key:
+  script:
+    - |
+      set -euo pipefail
+      : "${PLAY_SERVICE_ACCOUNT_JSON_FILE:?Set PLAY_SERVICE_ACCOUNT_JSON_FILE in CI/CD variables to the Secure File name}"
+
+      download_secure_files
+
+      SF_PATH=".secure_files/${PLAY_SERVICE_ACCOUNT_JSON_FILE}"
+      if [ ! -s "${SF_PATH}" ]; then
+        echo "ERROR: Secure File ${PLAY_SERVICE_ACCOUNT_JSON_FILE} not found or empty"
+        exit 1
+      fi
+      umask 077
+      mkdir -p deployment/play
+      cp "${SF_PATH}" deployment/play/service-account.json
+      export PLAY_SERVICE_ACCOUNT_JSON="${CI_PROJECT_DIR}/deployment/play/service-account.json"
+      echo "PLAY_SERVICE_ACCOUNT_JSON=${PLAY_SERVICE_ACCOUNT_JSON}"
+
+
 # Decode the OTA manifest signing key — see deployment/ota/README.md for rotation.
 .ota_signing_key:
   script:
@@ -180,6 +228,81 @@ code_quality:
       node -v && npm -v
       npm ci
       npm run check
+
+###############################################################
+# FINGERPRINT STAMP — keeps the EXUpdatesRuntimeVersion and
+# EXPO_RUNTIME_VERSION fields in sync with @expo/fingerprint on every
+# push to pre-release/*. On drift: patch, amend, force-push.
+###############################################################
+
+fingerprint_stamp:
+  stage: quality
+  tags: [mac-mini-runner]
+  interruptible: true
+  variables:
+    # Fresh clone each run — the job force-pushes to the same branch, so
+    # the runner's persistent fetch workspace accumulates stale refs.
+    GIT_STRATEGY: clone
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^pre-release\//'
+    - when: never
+  script:
+    - !reference [.env_tools, script]
+    - |
+      set -euo pipefail
+      : "${GITLAB_FINGERPRINT_PUSH_TOKEN:?must be set as a GitLab CI/CD variable (masked)}"
+
+      # CI equivalent of `npm run prebuild:latest` so the on-disk native
+      # state matches what a dev with the same Secure Files would have
+      # before the fingerprint resolver reads it.
+      resolve_ci_env global
+
+      if [ ! -f .secure_files/GoogleService-Info-Global.plist ]; then
+        echo "ERROR: Secure File GoogleService-Info-Global.plist not found"
+        exit 1
+      fi
+      if [ ! -f .secure_files/google-services.json ]; then
+        echo "ERROR: Secure File google-services.json not found"
+        exit 1
+      fi
+      umask 077
+      cp .secure_files/GoogleService-Info-Global.plist ios/APP/GoogleService-Info-Global.plist
+      cp .secure_files/google-services.json android/app/google-services.json
+      plutil -lint ios/APP/GoogleService-Info-Global.plist
+
+      npm ci
+      (cd ios && pod install)
+      npm run prebuild
+
+      # --check exits 0 when the committed hash matches the resolver.
+      if node deployment/ota/scripts/sync-runtime-version.js --check; then
+        echo "Fingerprint already current on both platforms — no amend needed."
+        exit 0
+      fi
+
+      node deployment/ota/scripts/sync-runtime-version.js
+
+      # Only stage the two hash fields. Any other prebuild-side drift is
+      # caught by the OTA publish gate, not here.
+      git add ios/APP/Supporting/Expo.plist android/app/src/main/AndroidManifest.xml
+      if git diff --cached --quiet; then
+        echo "Drift reported but no tracked changes after sync — skipping amend."
+        exit 0
+      fi
+
+      # --amend preserves the original author on HEAD.
+      git -c user.email="ci-fingerprint@espressif.com" \
+          -c user.name="GitLab CI (fingerprint)" \
+          commit --amend --no-edit
+
+      # Rewrite origin with the write-scoped PAT (keeps custom port).
+      PROJECT_URL_NO_SCHEME="${CI_PROJECT_URL#https://}"
+      git remote set-url origin \
+        "https://oauth2:${GITLAB_FINGERPRINT_PUSH_TOKEN}@${PROJECT_URL_NO_SCHEME}.git"
+
+      # --force-with-lease: don't overwrite a concurrent dev push.
+      # -o ci.skip: don't trigger a redundant pipeline on our own push.
+      git push --force-with-lease -o ci.skip origin "HEAD:${CI_COMMIT_BRANCH}"
 
 ###############################################################
 # ANDROID — MR builds APK
@@ -632,21 +755,15 @@ ios_test_release:
       fi
     - node -v && npm -v && aws --version
   rules:
-    # OTA publishes go straight to the live production bucket + CloudFront —
-    # no staging separation — so there is intentionally no manual trigger from
-    # MR pipelines: a stray click would push an in-progress bundle to devices.
-    # The only path that publishes is a merge to release/*.
-    #
-    # Skip release/* auto-publish if any native surface changed: a JS-only
-    # OTA published for a new fingerprint has no in-wild binary to apply to.
+    # OTA publishes go straight to production — no manual trigger from MR
+    # pipelines. Only release/* merges publish.
+    # Skip when the fingerprint stamp changed: the corresponding store
+    # upload runs instead (release_ios_appstore / release_android_playstore).
     - if: $CI_COMMIT_BRANCH =~ /^release\/.*/
       changes:
         paths:
-          - "ios/**"
-          - "android/**"
-          - "fingerprint.config.js"
-          - "app.config.ts"
-          - "deployment/ota/certs/certificate.pem"
+          - "ios/APP/Supporting/Expo.plist"
+          - "android/app/src/main/AndroidManifest.xml"
       when: never
     - if: $CI_COMMIT_BRANCH =~ /^release\/.*/
   script:
@@ -739,6 +856,208 @@ ota_publish_cn_android:
   variables:
     OTA_REGION: cn
     OTA_PLATFORM: android
+
+###############################################################
+# RELEASE CANDIDATE UPLOADS — fire on release/vX.Y.Z when its HEAD is
+# the merge commit from a matching pre-release/vX.Y.Z. Build a signed
+# artifact per platform and upload as draft (TestFlight / Play internal).
+# Sanity does NOT re-run — MR regression against release/v* is the gate.
+# Version equality is enforced in-job via .version_match_guard (rules:if
+# regex can't backreference captures).
+###############################################################
+
+release_ios_appstore:
+  stage: deploy
+  tags: [mac-mini-runner]
+  # Don't cancel — in-flight TestFlight upload should finish.
+  interruptible: false
+  timeout: 2h
+  # Fires when EITHER platform's fingerprint stamp changed. `.ota_publish`
+  # skips both platforms as soon as one stamp changes, so both release jobs
+  # have to run to avoid leaving the fingerprint-stable platform with
+  # neither a store build nor an OTA.
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^release\/v\d+\.\d+\.\d+$/ && $CI_COMMIT_MESSAGE =~ /^Merge branch .pre-release\/v\d+\.\d+\.\d+. into .release\/v\d+\.\d+\.\d+./ && $IOS_P12_PASSWORD && $XCODE_ORG_ID && $ASC_KEY_ID'
+      changes:
+        paths:
+          - "ios/APP/Supporting/Expo.plist"
+          - "android/app/src/main/AndroidManifest.xml"
+    - when: never
+  script:
+    - !reference [.version_match_guard, script]
+    - !reference [.env_tools, script]
+    - |
+      set -euo pipefail
+      node -v && npm -v && xcodebuild -version && ruby -v
+
+      IOS_RUNNER_ENV="${HOME}/.esp-rainmaker-ios-fastlane.env"
+      if [ -f "${IOS_RUNNER_ENV}" ]; then
+        set -a
+        # shellcheck disable=SC1090
+        source "${IOS_RUNNER_ENV}"
+        set +a
+        echo "Loaded mac-mini signing config from ${IOS_RUNNER_ENV}"
+      else
+        echo "ERROR: ${IOS_RUNNER_ENV} not found on mac-mini-runner (see ios/fastlane/README.md)"
+        exit 1
+      fi
+
+      # Secrets — GitLab CI/CD Variables (masked)
+      : "${PRIVATE_TOKEN:?must be set as a masked GitLab CI/CD variable}"
+      : "${IOS_P12_PASSWORD:?must be set as a masked GitLab CI/CD variable}"
+      : "${IOS_KEYCHAIN_PASSWORD:?must be set as a masked GitLab CI/CD variable}"
+      : "${XCODE_ORG_ID:?must be set as a masked GitLab CI/CD variable}"
+      : "${ASC_KEY_ID:?must be set as a masked GitLab CI/CD variable}"
+      : "${ASC_ISSUER_ID:?must be set as a GitLab CI/CD variable}"
+
+      # Non-secrets — mac-mini-runner file. Reuses the ad-hoc cert,
+      # targets, bundle IDs, and scheme; only profile files and ASC
+      # key filename differ.
+      : "${IOS_CERTIFICATE_FILE:?must be set in ${IOS_RUNNER_ENV}}"
+      : "${IOS_XCODE_TARGETS:?must be set in ${IOS_RUNNER_ENV}}"
+      : "${IOS_BUNDLE_IDS:?must be set in ${IOS_RUNNER_ENV}}"
+      : "${IOS_SCHEME:?must be set in ${IOS_RUNNER_ENV}}"
+      : "${IOS_APPSTORE_PROFILE_FILES:?must be set in ${IOS_RUNNER_ENV}}"
+      : "${ASC_API_KEY_FILE:?must be set in ${IOS_RUNNER_ENV} (Secure File name of the ASC .p8)}"
+
+      echo "iOS App Store build: scheme=${IOS_SCHEME}"
+
+      echo "export NODE_BINARY=$(command -v node)" > ios/.xcode.env.local
+
+      # CI equivalent of `npm run prebuild:latest`.
+      resolve_ci_env global
+
+      if [ ! -f .secure_files/GoogleService-Info-Global.plist ]; then
+        echo "ERROR: Secure File GoogleService-Info-Global.plist not found"
+        exit 1
+      fi
+      umask 077
+      cp .secure_files/GoogleService-Info-Global.plist ios/APP/GoogleService-Info-Global.plist
+      plutil -lint ios/APP/GoogleService-Info-Global.plist
+
+      npm ci
+      npm run prebuild:ios
+      # pod install runs inside fastlane's cocoapods action.
+
+      cd ios/fastlane
+      bundle install --jobs 4 --retry 3
+      bundle exec fastlane ios appstore
+
+    - |
+      # Archive the JS source map for Crashlytics. Warn, never fail —
+      # a missing map must not break a build that already produced an IPA.
+      cd "${CI_PROJECT_DIR}"
+      MAP="$(ls -1t ios/build/main.jsbundle*.map 2>/dev/null | head -1)"
+      if [ -n "${MAP}" ]; then
+        mkdir -p artifacts/sourcemaps
+        cp "${MAP}" "artifacts/sourcemaps/$(basename "${MAP}")"
+        echo "Archived iOS source map: $(basename "${MAP}")"
+      else
+        echo "WARNING: no source map at ios/build/main.jsbundle*.map — release JS crashes cannot be symbolicated"
+      fi
+
+  artifacts:
+    paths:
+      - artifacts/ios/
+      - artifacts/sourcemaps/
+    expire_in: 30 days
+
+release_android_playstore:
+  stage: deploy
+  tags: [mac-mobile-runner]
+  interruptible: false
+  # Matches android_apk's timeout; Gradle bundle is the long pole.
+  timeout: 2h
+  variables:
+    APP_FLAVOR: global
+    ORG_GRADLE_PROJECT_reactNativeArchitectures: "armeabi-v7a,arm64-v8a"
+  # Only global goes to Play Console; CN ships via Chinese app stores.
+  # Fires when EITHER platform's fingerprint stamp changed — see
+  # release_ios_appstore for the symmetric reasoning.
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^release\/v\d+\.\d+\.\d+$/ && $CI_COMMIT_MESSAGE =~ /^Merge branch .pre-release\/v\d+\.\d+\.\d+. into .release\/v\d+\.\d+\.\d+./ && $FS_KEYSTORE_GLOBAL_FILE && $PLAY_SERVICE_ACCOUNT_JSON_FILE'
+      changes:
+        paths:
+          - "ios/APP/Supporting/Expo.plist"
+          - "android/app/src/main/AndroidManifest.xml"
+    - when: never
+  script:
+    - !reference [.version_match_guard, script]
+    - !reference [.select_deployment, script]
+    - !reference [.env_tools, script]
+    - !reference [.play_service_account_key, script]
+    - npm ci
+    - |
+      set -euo pipefail
+      FLAVOR_UPPER=$(echo "${APP_FLAVOR}" | tr '[:lower:]' '[:upper:]')
+      KEYSTORE_SECRET_VAR="FS_KEYSTORE_${FLAVOR_UPPER}_FILE"
+      KEYSTORE_PATH="release.${APP_FLAVOR}.keystore"
+
+      KEYSTORE_B64="${!KEYSTORE_SECRET_VAR:-}"
+      [ -n "${KEYSTORE_B64}" ] || { echo "${KEYSTORE_SECRET_VAR} is not set"; exit 1; }
+
+      download_secure_files
+
+      if [ "${APP_FLAVOR}" = "global" ] && [ ! -f .secure_files/google-services.json ]; then
+        echo "ERROR: Secure File google-services.json not found"
+        exit 1
+      fi
+
+      umask 077
+      mkdir -p android/app
+
+      printf '%s' "${KEYSTORE_B64}" | base64 -d > "android/app/${KEYSTORE_PATH}"
+      if [ "${APP_FLAVOR}" = "global" ]; then
+        cp .secure_files/google-services.json android/app/google-services.json
+      fi
+
+      test -s "android/app/${KEYSTORE_PATH}"
+      if [ "${APP_FLAVOR}" = "global" ]; then
+        test -s android/app/google-services.json
+      fi
+
+    - |
+      resolve_ci_env "${APP_FLAVOR}"
+      inject_active_sdk ".env.${APP_FLAVOR}"
+      cp ".env.${APP_FLAVOR}" .env
+
+    - npm run "prebuild:android:${APP_FLAVOR}"
+
+    - if [ -z "${ANDROID_HOME:-}" ]; then echo "ANDROID_HOME is not set"; exit 1; fi
+    - echo "sdk.dir=${ANDROID_HOME}" > android/local.properties
+    - rm -rf /tmp/metro-* "${TMPDIR:-/tmp}/metro-"* "${TMPDIR:-/tmp}/haste-map-"* 2>/dev/null || true
+
+    - |
+      set -euo pipefail
+      # Play Console package name comes from the flavor's synced .env.
+      APP_ID=$(grep -m1 '^ANDROID_APP_APPLICATION_ID=' .env | cut -d= -f2 | tr -d '[:space:]')
+      [ -n "${APP_ID}" ] || { echo "ANDROID_APP_APPLICATION_ID not set in .env.${APP_FLAVOR}"; exit 1; }
+      echo "APP_ID=${APP_ID}"
+
+      cd android/fastlane
+      bundle install
+      bundle exec fastlane android playstore flavor:${APP_FLAVOR} package_name:${APP_ID}
+
+    - |
+      # Same source-map archive as android_apk, for release-merge builds.
+      cd "${CI_PROJECT_DIR}"
+      MAP="android/app/build/generated/sourcemaps/react/${APP_FLAVOR}Release/index.android.bundle.map"
+      APP_VER="$(grep -m1 '^APP_VERSION=' android/gradle.properties | cut -d= -f2 | tr -d '[:space:]')"
+      VER_CODE="$(grep -m1 '^ANDROID_VERSION_CODE=' android/gradle.properties | cut -d= -f2 | tr -d '[:space:]')"
+      OUT="index.android.bundle.${APP_FLAVOR}.${APP_VER:-unknown}-${VER_CODE:-0}.map"
+      if [ -f "${MAP}" ]; then
+        mkdir -p artifacts/sourcemaps
+        cp "${MAP}" "artifacts/sourcemaps/${OUT}"
+        echo "Archived source map for ${APP_FLAVOR}: ${OUT}"
+      else
+        echo "WARNING: source map not found at ${MAP} — release crashes cannot be symbolicated"
+      fi
+
+  artifacts:
+    paths:
+      - artifacts/android/
+      - artifacts/sourcemaps/
+    expire_in: 30 days
 
 ###############################################################
 # WEB — release/* branches (manual): build Expo web export →

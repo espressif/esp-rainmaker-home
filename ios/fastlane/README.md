@@ -1,6 +1,17 @@
-# iOS Fastlane — ad-hoc IPA build
+# iOS Fastlane — ad-hoc and App Store builds
 
-Builds a signed ad-hoc IPA with `bundle exec fastlane ios adhoc`. Output: `artifacts/ios/` (name from `IOS_OUTPUT_IPA_NAME`).
+Two lanes:
+
+| Lane | Output | Signing | Upload |
+|---|---|---|---|
+| `adhoc` | Signed ad-hoc IPA in `artifacts/ios/` (name from `IOS_OUTPUT_IPA_NAME`) | ad-hoc profiles | none |
+| `appstore` | Signed App Store IPA in `artifacts/ios/` (name from `IOS_APPSTORE_OUTPUT_IPA_NAME`, defaults to `<IOS_SCHEME>-appstore.ipa`) | App Store profiles, ASC API key | TestFlight (not submitted for review) |
+
+The sections below cover `adhoc`. The **App Store lane** section at the bottom covers the extras for `appstore`. For the end-to-end release-automation picture (what triggers the `appstore` lane in CI, promotion to App Store) see [`docs/RELEASE_AUTOMATION.md`](../../docs/RELEASE_AUTOMATION.md).
+
+---
+
+## Ad-hoc lane
 
 **This lane is GitLab-only.** Signing material is downloaded from [GitLab Secure Files](https://docs.gitlab.com/ee/ci/secure_files/) on each run.
 
@@ -145,6 +156,56 @@ cd ios/fastlane && bundle install && bundle exec fastlane ios adhoc
 | Secure file not found | Secure File basename matches env exactly (case-sensitive) |
 | `need Node 22, got v25` | `ios_ipa` skips global `before_script` and pins Node 22 in-job; install `nvm install 22` on runner |
 | No Apple Distribution identity | `IOS_P12_PASSWORD`, WWDR network access, valid Distribution `.p12` |
+
+---
+
+## App Store lane
+
+Builds a signed **App Store** IPA with `bundle exec fastlane ios appstore` and uploads it to TestFlight with `skip_submission: true` — the build never auto-submits to App Store Review. Promotion to production is a human step in App Store Connect; see [`docs/RELEASE_AUTOMATION.md`](../../docs/RELEASE_AUTOMATION.md).
+
+Reuses `IOS_CERTIFICATE_FILE` (same Apple Distribution `.p12`), `IOS_XCODE_TARGETS`, `IOS_BUNDLE_IDS`, and `IOS_SCHEME` from the ad-hoc setup above. Adds:
+
+### Additional GitLab CI/CD Variables (secrets)
+
+| Variable | Notes |
+|----------|-------|
+| `ASC_KEY_ID` | App Store Connect API Key ID (masked) |
+| `ASC_ISSUER_ID` | App Store Connect API Issuer ID |
+
+### Additional mac-mini-runner file entries
+
+Add to `~/.esp-rainmaker-ios-fastlane.env`:
+
+```bash
+export IOS_APPSTORE_PROFILE_FILES='example_app_appstore.mobileprovision,example_extension_appstore.mobileprovision'
+export ASC_API_KEY_FILE='AppStoreConnect_AUTH_KEY.p8'
+# Optional — defaults to <IOS_SCHEME>-appstore.ipa if unset
+# export IOS_APPSTORE_OUTPUT_IPA_NAME='MyApp-appstore.ipa'
+```
+
+| Variable | Notes |
+|----------|-------|
+| `IOS_APPSTORE_PROFILE_FILES` | App Store `.mobileprovision` filenames in GitLab Secure Files, **same order** as `IOS_XCODE_TARGETS`. Must have the same count. |
+| `ASC_API_KEY_FILE` | Basename of the App Store Connect `.p8` key uploaded to Secure Files. |
+| `IOS_APPSTORE_OUTPUT_IPA_NAME` | Optional output name; defaults to `<IOS_SCHEME>-appstore.ipa`. |
+
+**No `IOS_APPSTORE_PROFILE_NAMES` variable.** Profile names (the string Xcode matches) are read directly from each downloaded `.mobileprovision` via `security cms -D … | plutil -extract Name` — one less list to keep in sync.
+
+### Additional GitLab Secure Files
+
+| Secure File | Contents |
+|-----------------------|----------|
+| `example_app_appstore.mobileprovision` | App Store profile for the main app target |
+| `example_extension_appstore.mobileprovision` | App Store profile for an app extension |
+| Filename in `ASC_API_KEY_FILE` | App Store Connect API `.p8` private key — one-time download from App Store Connect → Users and Access → Integrations → App Store Connect API |
+
+### Manual run
+
+Same shell setup as the ad-hoc section, plus the two App Store secrets, then:
+
+```bash
+cd ios/fastlane && bundle exec fastlane ios appstore
+```
 
 ---
 

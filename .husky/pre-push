@@ -1,4 +1,10 @@
-branch=$(git symbolic-ref --short HEAD 2>/dev/null)
+branch=$(git symbolic-ref --short HEAD 2>/dev/null || true)
+
+# Detached HEAD (CI runners) — read the pushed ref from stdin instead.
+if [ -z "$branch" ]; then
+  read _lref _lsha remote_ref _rsha
+  branch=${remote_ref#refs/heads/}
+fi
 
 pattern="^(task|feature|bugfix|hotfix|enhancement|pre-release|release|test)/[a-z0-9.-]+$"
 
