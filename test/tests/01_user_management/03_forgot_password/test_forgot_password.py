@@ -14,7 +14,7 @@ from utils.app_copy import app_i18n, request_password_recovery_copy, resolve_ser
 from utils.registered_user_resolver import deployment_type
 
 logger = logging.getLogger(__name__)
-pytestmark = [pytest.mark.regression, pytest.mark.user_management, pytest.mark.forgot_password]
+pytestmark = [pytest.mark.regression, pytest.mark.user_management, pytest.mark.forgot_password, pytest.mark.app_password_form]
 
 scenarios('forgot_password.feature')
 

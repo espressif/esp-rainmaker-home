@@ -194,7 +194,7 @@ class RainMakerCloud:
     def set_group_name(self, group_id: str, name: str) -> None:
         self._request("PUT", f"/user/node_group?group_id={group_id}", json_body={"group_name": name})
 
-    def reset_home_name(self, target: str = "Home") -> None:
+    def reset_home_name(self, target: str = "Home") -> bool:
         """Rename the primary home group back to `target` (repeatability safety net). Filters to the primary 'home' entry — rooms and Matter sub-groups make the account list longer than one, which used to skip the rename entirely."""
         groups = self.node_groups()
         homes = [g for g in groups if g.get("primary") and (g.get("type") or "home") == "home"]
@@ -202,6 +202,8 @@ class RainMakerCloud:
             homes = groups
         if len(homes) == 1 and homes[0].get("group_name") != target:
             self.set_group_name(homes[0]["group_id"], target)
+            return True
+        return False
 
     def add_node_to_group(self, group_id: str, node_id: str) -> None:
         self._request("PUT", f"/user/node_group?group_id={group_id}", json_body={"nodes": [node_id], "operation": "add"})
@@ -543,7 +545,7 @@ class RmneoCloud:
     def set_group_name(self, group_id: str, name: str) -> None:
         self._signed("PATCH", f"/v1/groups/{group_id}", json_body={"group_name": name})
 
-    def reset_home_name(self, target: str = "Home") -> None:
+    def reset_home_name(self, target: str = "Home") -> bool:
         """Rename the primary home group back to `target` (repeatability safety net). Filters to the primary 'home' entry — sub-groups make the account list longer than one, which used to skip the rename entirely."""
         groups = self.groups()
         homes = [g for g in groups if g.get("primary") and (g.get("type") or "home") == "home"]
@@ -551,6 +553,8 @@ class RmneoCloud:
             homes = groups
         if len(homes) == 1 and homes[0].get("group_name") != target:
             self.set_group_name(homes[0]["group_id"], target)
+            return True
+        return False
 
     def group_users(self, group_id: str) -> List[dict]:
         body = self._signed("GET", f"/v1/groups/{group_id}/users").json()

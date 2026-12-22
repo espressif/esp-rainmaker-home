@@ -16,6 +16,21 @@ class User(BasePage):
     def __init__(self, driver, page_helper_manager=None):
         super().__init__(driver, page_helper_manager)
     
+    def open_account_security(self):
+        """Open Account and Security from Home: User tab, Settings, Account and Security."""
+        home = self.get_other_page_helper('home')
+        settings = self.get_other_page_helper('settings')
+        assert home.check_screen_displayed(timeout=10), "Home screen is not displayed"
+        home.click("user_button")
+        self.click("settings_button")
+        try:
+            settings.click("account_security_item")
+        except Exception:
+            # On iOS the first tap on the settings gear is sometimes dropped, leaving
+            # the app on the User tab (Settings never opens). Re-open Settings once.
+            self.click("settings_button")
+            settings.click("account_security_item")
+
     def perform_logout(self, wait_for_login_screen=True):
         """
         Complete logout flow:

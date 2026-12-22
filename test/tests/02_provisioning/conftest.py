@@ -31,6 +31,32 @@ logger = logging.getLogger(__name__)
 
 CONTINUE_LOAD_TIME = 1
 
+_NODE_ID_PATTERN = re.compile(r"Node ID\s*-+\s*(\w+)")
+
+
+@pytest.fixture(autouse=True)
+def unmap_device_after_failed_provisioning(hardware_session, primary_cloud_factory):
+    """After a failed provisioning test, remove the chip's node from the account."""
+    yield
+    if not hardware_session.get("failed"):
+        return
+    primary_cloud = primary_cloud_factory()
+    if primary_cloud is None:
+        return
+    resources = hardware_session.get("resources") or [hardware_session.get("resource")]
+    for resource in (r for r in resources if r is not None and r.serial_log_path):
+        match = _NODE_ID_PATTERN.search(Path(resource.serial_log_path).read_text(errors="replace"))
+        if match is None:
+            logger.info("Failed provisioning cleanup: no node id in the serial log of %s", resource.mac_address)
+            continue
+        node_id = match.group(1)
+        try:
+            if any(node.get("node_id") == node_id for node in primary_cloud.nodes()):
+                primary_cloud.remove_node(node_id)
+                logger.info("Failed provisioning cleanup: removed node %s (%s) from the account", node_id, resource.mac_address)
+        except Exception as error:
+            logger.warning("Failed provisioning cleanup: could not remove node %s: %s", node_id, error)
+
 
 def _tap_continue_for_current_screen(helper):
     """Tap Continue on whichever post-provision screen is currently visible."""

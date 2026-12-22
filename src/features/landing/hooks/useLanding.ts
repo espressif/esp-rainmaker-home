@@ -50,37 +50,17 @@ function resolveBuiltInSelection(kind: "classic" | "neo"): {
 }
 
 /**
- * Key-order-insensitive serialization, so two configs carrying the same values
- * compare equal however they were built — read from the region env, or
- * round-tripped through storage as a scanned config.
+ * Whether the SDK layer already runs on this built-in deployment: the same
+ * deployment kind is active, or none is saved yet and the build default runs
+ * this SDK.
  */
-function stableConfigKey(config: SDKConfig | null): string {
-  return JSON.stringify(config, (_key, value) =>
-    value && typeof value === "object" && !Array.isArray(value)
-      ? Object.fromEntries(
-          Object.entries(value).sort(([a], [b]) => a.localeCompare(b)),
-        )
-      : value,
-  );
-}
-
-/**
- * Whether the SDK layer is already running on this exact cloud config.
- *
- * The SDK id alone is not enough: a scanned private deployment runs on the same
- * `rainmaker-neo-base-sdk` id as the built-in RainMaker Neo selection, so matching on id would skip
- * the restart and leave the SDK initialised against the scanned deployment.
- *
- * `runtimeConfigManager.config` is null until a selection or scan overrides the
- * build, in which case the region default is what is effectively active.
- */
-function isConfigAlreadyActive(
+function isBuiltInAlreadyActive(
   kind: "classic" | "neo",
-  config: SDKConfig,
+  sdk: SDKIdentifier,
 ): boolean {
-  const active =
-    runtimeConfigManager.config ?? resolveBuiltInSelection(kind).config;
-  return stableConfigKey(active) === stableConfigKey(config);
+  if (getResolvedActiveSdk() !== sdk) return false;
+  const active = runtimeConfigManager.deploymentKind;
+  return active === null || active === kind;
 }
 
 /**
@@ -137,8 +117,7 @@ export function useLanding(): UseLandingReturn {
       }
 
       const { sdk, config } = resolveBuiltInSelection(kind);
-      const alreadyActive =
-        getResolvedActiveSdk() === sdk && isConfigAlreadyActive(kind, config);
+      const alreadyActive = isBuiltInAlreadyActive(kind, sdk);
 
       // Already on the requested backend and config: persist the choice so
       // Landing is skipped on every later launch (it is the persisted selection,
@@ -146,7 +125,7 @@ export function useLanding(): UseLandingReturn {
       // Login — no re-init/restart needed since the SDK is already active. If
       // Landing was pushed (from the Login deployment banner), pop back instead.
       if (alreadyActive) {
-        await runtimeConfigManager.applyAndPersist(sdk, config);
+        await runtimeConfigManager.applyAndPersist(sdk, config, kind);
         if (dropWebBrandHashIfPresent()) {
           return;
         }
@@ -163,7 +142,7 @@ export function useLanding(): UseLandingReturn {
         return;
       }
 
-      await runtimeConfigManager.applyAndPersist(sdk, config);
+      await runtimeConfigManager.applyAndPersist(sdk, config, kind);
       // Wipe session data; runtime config + language keys are protected in
       // asyncStorageAdapter.clear(), so the selection just made survives.
       await asyncStorageAdapter.clear();

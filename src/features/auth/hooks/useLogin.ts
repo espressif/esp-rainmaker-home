@@ -29,7 +29,9 @@ import {
   CDF_EXTERNAL_PROPERTIES,
   OAUTH_APP_RESUME_CANCEL_GRACE_PERIOD_MS,
   OAUTH_APP_RESUME_CHECK_DELAY_MS,
+  OAUTH_PROMPT_LOGIN,
   OAUTH_PROVIDER_WECHAT,
+  OAUTH_PROVIDERS_WITH_ACCOUNT_PASSWORD,
 } from "@shared/utils/constants";
 import { getAuthAllowedUsernameTypes } from "@features/auth/utils/authHelper";
 import {
@@ -48,6 +50,7 @@ import {
   initPipelineProgress,
   isCurrentOAuthAttempt,
   isOAuthLoadingStatus,
+  isBrowserOAuthCancellation,
   isOAuthCancellation,
   mapOAuthErrorToMessage,
   OAUTH_PIPELINE_STEP_GET_USER_PROFILE,
@@ -100,6 +103,12 @@ export function consumePendingPostSignupLogin(): PostSignupLoginCredentials | nu
 
 export type PipelineProgress = OAuthPipelineProgress;
 
+/** Options for an OAuth sign-in. */
+export type OAuthLoginOptions = {
+  /** Sends `prompt=login`, so the sign-in page asks for the account again. */
+  forceReauth?: boolean;
+};
+
 /**
  * Manages login state and related actions.
  */
@@ -111,6 +120,12 @@ export function useLogin() {
   const router = useRouter();
   const { restartApp, reinitializeSdk } = useContext(AppRestartContext);
   const toast = useToast();
+  // Kept in a ref so the app-resume callback below stays stable across renders.
+  const showBrowserClosedNoticeRef = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    showBrowserClosedNoticeRef.current = () =>
+      toast.showInfo(t("auth.errors.oauthBrowserClosed"));
+  });
 
   const usernameParam =
     typeof params.username === "string" ? params.username : "";
@@ -304,11 +319,16 @@ export function useLogin() {
   /**
    * Hosted browser OAuth — the flow every provider falls back to.
    * @param provider OAuth provider key.
+   * @param options Sign-in options.
    */
-  const loginWithHostedOAuth = async (provider: string) => {
+  const loginWithHostedOAuth = async (
+    provider: string,
+    options?: OAuthLoginOptions,
+  ) => {
     return (
       (await store?.userStore.auth?.loginWithOauth({
         identityProvider: provider,
+        ...(options?.forceReauth ? { prompt: OAUTH_PROMPT_LOGIN } : {}),
       })) ?? null
     );
   };
@@ -316,8 +336,13 @@ export function useLogin() {
   /**
    * Starts provider OAuth authentication and runs post-login setup on success.
    * @param provider OAuth provider key.
+   * @param options Sign-in options.
+   * @returns True when the user signed in
    */
-  const oauthLogin = async (provider: string) => {
+  const oauthLogin = async (
+    provider: string,
+    options?: OAuthLoginOptions,
+  ): Promise<boolean> => {
     setPendingOAuthProvider(provider);
     const startedState = startOAuthAttempt(oauthFlowStateRef.current);
     oauthFlowStateRef.current = startedState;
@@ -337,9 +362,9 @@ export function useLogin() {
       const user =
         provider.toLowerCase() === OAUTH_PROVIDER_WECHAT
           ? await loginWithWeChat()
-          : await loginWithHostedOAuth(provider);
+          : await loginWithHostedOAuth(provider, options);
       if (!isCurrentOAuthAttempt(oauthFlowStateRef.current, oauthAttemptId)) {
-        return;
+        return false;
       }
 
       if (user) {
@@ -349,7 +374,8 @@ export function useLogin() {
         );
         oauthFlowStateRef.current = pipelineState;
         setOAuthFlowState(pipelineState);
-        store!.userStore[CDF_EXTERNAL_PROPERTIES.IS_OAUTH_LOGIN] = true;
+        store!.userStore[CDF_EXTERNAL_PROPERTIES.IS_OAUTH_LOGIN] =
+          !OAUTH_PROVIDERS_WITH_ACCOUNT_PASSWORD.includes(provider.toLowerCase());
         setESPCDFUser(store!.userStore.user ?? null);
         setPipelineProgress(initPipelineProgress());
         // Leave auth immediately; do not await hydrate (sync locks).
@@ -375,6 +401,7 @@ export function useLogin() {
         );
         oauthFlowStateRef.current = completedState;
         setOAuthFlowState(completedState);
+        return true;
       } else {
         const completedState = completeOAuthAttempt(
           oauthFlowStateRef.current,
@@ -382,10 +409,11 @@ export function useLogin() {
         );
         oauthFlowStateRef.current = completedState;
         setOAuthFlowState(completedState);
+        return false;
       }
     } catch (error) {
       if (!isCurrentOAuthAttempt(oauthFlowStateRef.current, oauthAttemptId)) {
-        return;
+        return false;
       }
       const failedState = failOAuthAttempt(
         oauthFlowStateRef.current,
@@ -393,10 +421,11 @@ export function useLogin() {
       );
       oauthFlowStateRef.current = failedState;
       setOAuthFlowState(failedState);
-      // Backing out of the account sheet or the hosted browser is the user's
-      // own choice: they already know they cancelled, so the attempt is reset
-      // silently instead of being logged and reported as a failure.
-      if (!isOAuthCancellation(error)) {
+      // Backing out of the account sheet is reset silently. Closing the sign-in
+      // browser shows a short notice; neither is reported as a failure.
+      if (isBrowserOAuthCancellation(error)) {
+        showBrowserClosedNoticeRef.current();
+      } else if (!isOAuthCancellation(error)) {
         console.error(`OAuth login failed for provider ${provider}:`, error);
         toast.showError(
           t("auth.errors.oauthLoginFailedTitle"),
@@ -404,6 +433,7 @@ export function useLogin() {
         );
       }
       setPipelineProgress(null);
+      return false;
     } finally {
       if (isCurrentOAuthAttempt(oauthFlowStateRef.current, oauthAttemptId)) {
         oauthAttemptInFlightRef.current = false;
@@ -441,15 +471,15 @@ export function useLogin() {
       ) {
         // Only a browser or WeChat app still waiting for its redirect can be
         // abandoned. Native sheets and token exchanges settle on their own.
-        if (
-          !espOauthAdapter.isWaitingForBrowser() &&
-          !isWaitingForWeChatCode()
-        ) {
+        const isWaitingForBrowser = espOauthAdapter.isWaitingForBrowser();
+        if (!isWaitingForBrowser && !isWaitingForWeChatCode()) {
           return;
         }
-        // Silent, as above: the user returned from the browser without
-        // authorising, so they know the attempt is over.
+        // The user returned without authorising.
         cancelOAuthFlow();
+        if (isWaitingForBrowser) {
+          showBrowserClosedNoticeRef.current();
+        }
       }
     }, OAUTH_APP_RESUME_CANCEL_GRACE_PERIOD_MS);
   }, [cancelOAuthFlow]);

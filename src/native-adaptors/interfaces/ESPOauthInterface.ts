@@ -15,6 +15,14 @@ interface ESPOauthInterface {
    * @returns Promise<string> - The OAuth code.
    */
   getOauthCode(url: string): Promise<string>;
+
+  /**
+   * Opens the authorization URL and resolves with the full redirect URL.
+   * @param url - The authorization URL to open.
+   * @param redirectUri - The redirect URI registered for the request.
+   * @returns The redirect URL, or null when the person closes the sheet (iOS).
+   */
+  openAuthSession(url: string, redirectUri: string): Promise<string | null>;
 }
 
 export default ESPOauthModule as ESPOauthInterface;

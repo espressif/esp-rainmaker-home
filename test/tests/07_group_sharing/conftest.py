@@ -24,13 +24,14 @@ def invite_identifier(registered_user_resolver):
 
 
 @pytest.fixture(autouse=True)
-def reset_group_sharing_state(pytestconfig, primary_cloud):
+def reset_group_sharing_state(pytestconfig, primary_cloud, login_session_state):
+    """Reset the primary account over the cloud API; end session reuse when the reset changed anything."""
     if primary_cloud is not None and hasattr(primary_cloud, "revoke_group_sharing"):
         try:
             deployment = pytestconfig.getoption("--deployment")
             model = pytestconfig.getoption("--model", default=None)
             mutate_registered_users(deployment, model, lambda existing: existing[:1])
-            primary_cloud.reset_home_name("Home")
+            changed = bool(primary_cloud.reset_home_name("Home"))
             if hasattr(primary_cloud, "issued_sharing_requests"):
                 for request in list(primary_cloud.issued_sharing_requests()):
                     request_id = request.get("request_id")
@@ -38,15 +39,18 @@ def reset_group_sharing_state(pytestconfig, primary_cloud):
                         continue
                     try:
                         primary_cloud.remove_sharing_request(request_id)
+                        changed = True
                         logger.info("Removed stale sharing request %s (%s)", request_id, request.get("request_status"))
                     except Exception as error:
                         logger.warning("Stale sharing request %s not removed: %s", request_id, error)
             for username in list(primary_cloud.shared_usernames()):
-                primary_cloud.revoke_group_sharing(username)
+                changed = bool(primary_cloud.revoke_group_sharing(username)) or changed
             deadline = time.time() + 10
             while time.time() < deadline and primary_cloud.shared_usernames():
                 time.sleep(1)
             primary_cloud.ensure_online_node_in_home()
+            if changed:
+                login_session_state.pop("email", None)
         except Exception as error:
             logger.warning("Group-sharing API reset skipped: %s", error)
     yield

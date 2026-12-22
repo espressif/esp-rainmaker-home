@@ -5,6 +5,22 @@ All notable changes to the ESP RainMaker Home app will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.8.0]
+
+### Added
+
+- **[RMNeo] Sign in with Espressif** — Sign in through Espressif on native and web
+  - Native opens the system browser and web opens a popup, with an option to use another account
+
+### Changed
+
+- **Test and CI workflow** — Steadier regression runs on iOS and Android, with JUnit results in merge request summaries; no runtime behavior change
+
+### Fixed
+
+- **Global app launch** — Update play-services-base to 18.11.1 so the Global app no longer closes at launch on phones without Google Play services
+- **Login with AI agents off** — Skip agent login steps after sign-in when AI agents disabled
+
 ## [6.7.0]
 
 ### Added

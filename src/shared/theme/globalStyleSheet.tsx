@@ -263,6 +263,15 @@ export const globalStyles = StyleSheet.create({
     marginTop: tokens.spacing._20,
     textAlign: "right",
   },
+  ssoOtherAccountButton: {
+    alignSelf: "center",
+    marginTop: tokens.spacing._10,
+    padding: tokens.spacing._10,
+  },
+  ssoOtherAccountText: {
+    color: tokens.colors.primary,
+    fontSize: tokens.fontSize.sm,
+  },
   thirdLoginText: {
     color: tokens.colors.gray,
     marginTop: tokens.spacing._30,

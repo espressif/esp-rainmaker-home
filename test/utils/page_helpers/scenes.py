@@ -27,7 +27,7 @@ class Scenes(BasePage):
         self.set_editing("text_edit_scenes", "edit_scenes_button", False)
         return self.delete_all_via_card_menu(
             "scene_card", "button_delete_scene_menu",
-            dismiss_id="button_close_scene_menu",
+            dismiss_id="scene_menu_close_button",
         )
 
     def tap_add_scene(self):

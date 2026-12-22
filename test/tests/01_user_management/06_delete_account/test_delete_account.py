@@ -37,6 +37,7 @@ def on_delete_account_screen(
     pytestconfig,
     registered_user_resolver,
     registered_user_password_resolver,
+    login_session_state,
 ):
     if user_alias == "new user":
         temp_user = _create_temp_user(pytestconfig)
@@ -46,14 +47,11 @@ def on_delete_account_screen(
         email = registered_user_resolver(user_alias)
         password = registered_user_password_resolver(f"{user_alias} password")
 
-    helper.login.perform_login(email, password)
+    helper.login.sign_in_and_land_home(email, password, login_session_state)
     helper.login.last_login_email = email
     helper.delete_account.last_delete_email = email
 
-    assert helper.home.check_screen_displayed(timeout=10), "Home screen is not displayed"
-    helper.home.click("user_button")
-    helper.user.click("settings_button")
-    helper.settings.click("account_security_item")
+    helper.user.open_account_security()
     helper.account_security.click("delete_account_button")
     assert helper.delete_account.check_screen_displayed(), "Delete account screen is not displayed"
 

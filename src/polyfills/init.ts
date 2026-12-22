@@ -12,6 +12,17 @@ import CryptoJS from 'crypto-js';
 import { installTimerFreeFetch } from './timerFreeFetch';
 // import { TextEncoder, TextDecoder } from 'util';
 
+declare global {
+  interface Crypto {
+    /** SHA-256 hash added below; the only algorithm it takes is `sha256`. */
+    createHash(algorithm: 'sha256'): {
+      update(data: string | Uint8Array): {
+        digest(encoding: 'hex' | 'base64'): string;
+      };
+    };
+  }
+}
+
 declare const global: typeof globalThis & {
   Buffer: typeof Buffer;
   // TextEncoder: typeof TextEncoder;

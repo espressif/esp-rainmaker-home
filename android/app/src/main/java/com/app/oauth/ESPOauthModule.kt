@@ -66,6 +66,13 @@ class ESPOauthModule(reactContext: ReactApplicationContext) :
     @Volatile
     private var pendingOAuthRequest: Promise? = null
 
+    /**
+     * Redirect URI of a pending [openAuthSession] request, which resolves with
+     * the full redirect URL. Null for [getOauthCode], which resolves with the code.
+     */
+    @Volatile
+    private var pendingRedirectUri: String? = null
+
     init {
         instance = this
     }
@@ -81,8 +88,28 @@ class ESPOauthModule(reactContext: ReactApplicationContext) :
      */
     @ReactMethod
     fun getOauthCode(url: String, promise: Promise) {
+        startOAuthRequest(url, null, promise)
+    }
+
+    /**
+     * Opens the authorization URL and resolves with the full redirect URL that
+     * starts with [redirectUri], for callers that read the code, state and
+     * error from it themselves.
+     *
+     * @param url The OAuth authorization URL to open
+     * @param redirectUri The redirect URI registered for the request
+     * @param promise Promise to resolve with the redirect URL or reject with error
+     */
+    @ReactMethod
+    fun openAuthSession(url: String, redirectUri: String, promise: Promise) {
+        startOAuthRequest(url, redirectUri, promise)
+    }
+
+    /** Stores the pending request and opens [url] in a Custom Tab or the browser. */
+    private fun startOAuthRequest(url: String, redirectUri: String?, promise: Promise) {
         try {
             pendingOAuthRequest = promise
+            pendingRedirectUri = redirectUri
 
             try {
                 openWithCustomTabs(url)
@@ -91,6 +118,8 @@ class ESPOauthModule(reactContext: ReactApplicationContext) :
             }
 
         } catch (e: Exception) {
+            pendingOAuthRequest = null
+            pendingRedirectUri = null
             promise.reject(ERROR_OAUTH_START, "Failed to start OAuth flow: ${e.message}")
         }
     }
@@ -152,6 +181,7 @@ class ESPOauthModule(reactContext: ReactApplicationContext) :
                 reactApplicationContext.startActivity(intent)
             } else {
                 pendingOAuthRequest = null
+                pendingRedirectUri = null
                 promise.reject(
                     ERROR_NO_BROWSER,
                     "No application found to handle the OAuth URL"
@@ -168,6 +198,16 @@ class ESPOauthModule(reactContext: ReactApplicationContext) :
             val data = intent.data ?: return
 
             val url = data.toString()
+            val redirectUri = pendingRedirectUri
+            if (redirectUri != null) {
+                if (url.startsWith(redirectUri)) {
+                    val promise = pendingOAuthRequest
+                    pendingOAuthRequest = null
+                    pendingRedirectUri = null
+                    promise?.resolve(url)
+                }
+                return
+            }
             if (url.startsWith(OAUTH_SCHEME)) {
                 val authCode = extractAuthCodeFromUrl(data)
                 val error = extractErrorFromUrl(data)
@@ -199,6 +239,7 @@ class ESPOauthModule(reactContext: ReactApplicationContext) :
             val promise = pendingOAuthRequest
             if (promise != null) {
                 pendingOAuthRequest = null
+                pendingRedirectUri = null
                 promise.reject(
                     ERROR_PROCESS_ERROR,
                     "Failed to process OAuth redirect: ${e.message}"
@@ -236,6 +277,7 @@ class ESPOauthModule(reactContext: ReactApplicationContext) :
 
         pendingOAuthRequest?.reject(ERROR_MODULE_DESTROYED, "OAuth module was destroyed")
         pendingOAuthRequest = null
+        pendingRedirectUri = null
         instance = null
     }
 } 

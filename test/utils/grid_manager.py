@@ -168,7 +168,7 @@ class AppiumGridManager:
             "wdaStartupRetryInterval": 10000,
             "clearSystemFiles": True,
             "skipLogCapture": False,
-            "waitForIdleTimeout": 2,
+            "waitForIdleTimeout": 0,
             "reduceMotion": True,
             "maxTypingFrequency": 10
         }

@@ -22,6 +22,7 @@ import {
   RAINMAKER_MCP_CONNECTOR_URL,
 } from "@/config/agent.config";
 import { getFeatures } from "@config/features.config";
+import { extractErrorMessage } from "@shared/utils/common";
 import { ESPCDF } from "@store";
 import type { SyncHomeWithNodes } from "@context/store.context";
 import { startAllDiscovery } from "@features/group/utils/startAllDiscovery";
@@ -159,8 +160,10 @@ export async function executePostLoginPipeline(
       optional: true,
       background: true,
       run: async () => {
+        // Skips the agents API when AI agents are off.
+        if (!getFeatures().aiAgent) return;
         try {
-          getUserProfile();
+          await getUserProfile();
         } catch {
           // Profile setup is shown when needed; never block hydration.
         }
@@ -171,6 +174,7 @@ export async function executePostLoginPipeline(
       optional: true,
       background: true,
       run: async () => {
+        if (!getFeatures().aiAgent) return;
         try {
           // Custom data may still be in flight via syncHomeWithNodes; MCP is
           // best-effort and must not serialize behind a blocking await.
@@ -228,11 +232,9 @@ export async function executePostLoginPipeline(
             oauthMetadata
           );
         } catch (error: unknown) {
-          const message =
-            error instanceof Error ? error.message : String(error);
           console.error(
             "[Post-Login] Failed to auto-connect MCP connector:",
-            message
+            extractErrorMessage(error)
           );
         }
       },

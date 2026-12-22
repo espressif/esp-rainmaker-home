@@ -385,7 +385,7 @@ dependencies {
 
     // Google Play services Matter APIs for commissioning UI — GLOBAL flavor only
     // (CN uses in-app ChipTool commissioning instead).
-    globalImplementation 'com.google.android.gms:play-services-base:18.11.0'
+    globalImplementation 'com.google.android.gms:play-services-base:18.11.1'
     globalImplementation 'com.google.android.gms:play-services-home:16.0.0'
 
     implementation 'com.google.code.gson:gson:2.14.0'

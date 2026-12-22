@@ -8,6 +8,7 @@ import Constants from "expo-constants";
 import { Platform } from "react-native";
 import asyncStorageAdapter from "@native-adaptors/implementations/ESPAsyncStorage";
 import {
+  DEPLOYMENT_KIND,
   runtimeConfigManager,
   type ESPRMNeoRuntimeConfig,
   type ESPRMRuntimeConfig,
@@ -42,7 +43,9 @@ import {
   isRmneoStackSdkId,
   normalizeSdkIdentifier,
 } from "./sdk.identifiers";
-import { getRegionConfig } from "./region.config";
+import { getRegionConfig, type RegionRmneoOauthConfig } from "./region.config";
+import { isBuiltInNeoSdkId } from "./sdkSession.config";
+import { OAUTH_PROVIDER_ESP_SSO, PLATFORM_WEB } from "@shared/utils/constants";
 
 export {
   DEFAULT_ACTIVE_SDK_ID,
@@ -178,7 +181,80 @@ export function getRMNeoSDKConfig(): ESPRMNeoBaseConfig {
     mqttAdapter: ESPMQTTAdapter,
     provisionAdapter: rmneoCompatibleProvisionAdapter,
     localDiscoveryAdapter: EspLocalDiscoveryAdapter,
+    oauthAdapter: espOauthAdapter,
+    oauthConfig: getNeoOauthConfig(),
   };
+}
+
+/**
+ * True when the active deployment is the built-in RainMaker Neo, or nothing is
+ * picked yet and the build default is Neo. A scanned private deployment can
+ * run the same SDK id, so the saved deployment kind tells them apart.
+ */
+export function isBuiltInNeoActive(): boolean {
+  if (!isBuiltInNeoSdkId(getResolvedActiveSdk())) return false;
+  return runtimeConfigManager.deploymentKind !== DEPLOYMENT_KIND.PRIVATE;
+}
+
+/**
+ * Neo SDK `oauthConfig` for the active deployment: the region's for the
+ * built-in one (its web client and redirect on web), the scanned client
+ * outputs' for a private one (with the region's redirect and scopes).
+ * Undefined for Classic, for a private one on web, or when a required field
+ * is blank.
+ */
+export function getNeoOauthConfig(): ESPRMNeoBaseConfig["oauthConfig"] {
+  const activeSdk = getResolvedActiveSdk();
+  if (activeSdk == null || !isRmneoStackSdkId(activeSdk)) return undefined;
+  const builtIn = isBuiltInNeoActive();
+  const isWeb = Platform.OS === PLATFORM_WEB;
+  if (!builtIn && isWeb) return undefined;
+  const regional: RegionRmneoOauthConfig | undefined =
+    getRegionConfig().rmneoSdk?.oauthConfig;
+  const scanned = (runtimeConfigManager.config as ESPRMNeoRuntimeConfig | null)
+    ?.oauthConfig;
+  const source: RegionRmneoOauthConfig | undefined = builtIn
+    ? regional && {
+        ...regional,
+        clientId: isWeb ? regional.webClientId : regional.clientId,
+        redirectUri: isWeb ? regional.webRedirectUri : regional.redirectUri,
+      }
+    : scanned && {
+        ...scanned,
+        redirectUri: regional?.redirectUri,
+        scopes: regional?.scopes,
+      };
+  if (
+    !source?.authorizeUrl ||
+    !source.tokenUrl ||
+    !source.revokeUrl ||
+    !source.clientId ||
+    !source.redirectUri ||
+    !source.scopes
+  ) {
+    return undefined;
+  }
+  return {
+    authorizeUrl: source.authorizeUrl,
+    tokenUrl: source.tokenUrl,
+    revokeUrl: source.revokeUrl,
+    clientId: source.clientId,
+    redirectUri: source.redirectUri,
+    scopes: source.scopes,
+    resource: source.resource || undefined,
+  };
+}
+
+/**
+ * OAuth providers the active stack defines itself: on Neo,
+ * `OAUTH_PROVIDER_ESP_SSO` when {@link getNeoOauthConfig} returns a config,
+ * otherwise none. Undefined for Classic, which uses the region's list
+ * (`THIRD_PARTY_AUTH_ENABLED_PROVIDERS`).
+ */
+export function getSdkOAuthProviders(): readonly string[] | undefined {
+  const activeSdk = getResolvedActiveSdk();
+  if (activeSdk == null || !isRmneoStackSdkId(activeSdk)) return undefined;
+  return getNeoOauthConfig() ? [OAUTH_PROVIDER_ESP_SSO] : [];
 }
 
 // ─── Active SDK ───────────────────────────────────────────────────────────────
@@ -284,7 +360,8 @@ const RMNEO_SDK_FEATURES: Record<string, boolean | readonly string[]> = {
   controlGroups: true,
   secondaryGroupManagement: true,
   aiAgent: false,
-  thirdPartyAuth: false,
+  // Providers come from getSdkOAuthProviders.
+  thirdPartyAuth: true,
   voiceAssistants: false,
   authAllowedUsernameTypes: ["email", "phone"],
   // Challenge-response association over LAN HTTP, against the `ch_resp`

@@ -30,11 +30,17 @@ rmneo:
   user_api_uri: "${RMNEO_USER_API_BASE}"
   aws_region: "${RMNEO_AWS_REGION}"
   iot_endpoint: "${RMNEO_IOT_ENDPOINT}"
+  oauth_config:
+    authorize_url: "${ESP_SSO_AUTHORIZE_URL:-}"
+    token_url: "${ESP_SSO_TOKEN_URL:-}"
+    revoke_url: "${ESP_SSO_REVOKE_URL:-}"
+    client_id: "${ESP_SSO_CLIENT_ID:-}"
+    resource: "${ESP_SSO_RESOURCE:-}"
   ses_email: "${RMNEO_SES_EMAIL:-no-reply@verificationemail.com}"
   password: "${RMNEO_DEPLOYMENT_PASSWORD:-Welcome01!}"
   features:
     open_wifi: ${FEATURE_OPEN_WIFI:-false}
-    # Matter suites also need a Neo Matter build (commit message with "neo" and "matter").
+    # Matter suites also need a Neo Matter build.
     matter_only: true
     # RainMaker+Matter nodes work only on the Neo staging cloud so far, not this one.
     rmneo_matter: false
@@ -42,6 +48,8 @@ rmneo:
     third_party: false
     softap: false
     delete_account: false
+    app_password_form: false
+    password_change_submit: false
     max_schedule_badge: false
     # No list of sent invites and no cancel on RMNEO, so these checks cannot run here.
     pending_invites: false

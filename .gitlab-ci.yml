@@ -47,18 +47,13 @@ workflow:
       aws sts get-caller-identity
 
 
-# Deployment/SDK select (orthogonal to the region APP_FLAVOR global/cn): ACTIVE_SDK (build) + DEPLOYMENT (test) from the commit TITLE only — the word "neo" or "rmneo" (any case, also "rm-neo"/"rm_neo", e.g. "[RMNeo]", "RMNEO:", "RainMaker Neo") -> rmneo, else rm; plus the word "matter" in the title builds the Neo Matter SDK so the Matter suites run on Neo. Whole words only: the body, and words or identifiers that merely contain the letters (esprmneoUser, sidewalk_for_neo, neon, simultaneous), are ignored. A preset ACTIVE_SDK/DEPLOYMENT CI/CD variable overrides.
+# Deployment/SDK select (orthogonal to the region APP_FLAVOR global/cn): ACTIVE_SDK (build) + DEPLOYMENT (test) from the commit TITLE only — the word "neo" or "rmneo" (any case, also "rm-neo"/"rm_neo", e.g. "[RMNeo]", "RMNEO:", "RainMaker Neo") -> rmneo with the Neo Matter SDK, else rm with the RainMaker Matter SDK. Whole words only: the body, and words or identifiers that merely contain the letters (esprmneoUser, sidewalk_for_neo, neon, simultaneous), are ignored. A preset ACTIVE_SDK/DEPLOYMENT CI/CD variable overrides.
 .select_deployment:
   script:
     - |
       _sel_title="${CI_COMMIT_TITLE:-}"
       if printf '%s' "${_sel_title}" | grep -qiE '(^|[^[:alnum:]_])(rm[ _-]?)?neo([^[:alnum:]_]|$)'; then
-        _sel_dep="rmneo"
-        if printf '%s' "${_sel_title}" | grep -qiE '(^|[^[:alnum:]_])matter([^[:alnum:]_]|$)'; then
-          _sel_sdk="rainmaker-neo-matter-sdk"
-        else
-          _sel_sdk="rainmaker-neo-base-sdk"
-        fi
+        _sel_sdk="rainmaker-neo-matter-sdk"; _sel_dep="rmneo"
       else
         _sel_sdk="rainmaker-matter-sdk"; _sel_dep="rm"
       fi
@@ -460,6 +455,9 @@ ios_sourcemap:
     when: always
     paths:
       - test/reports/
+    # Per-test results for the merge request's "Test summary" panel and the pipeline's "Tests" tab.
+    reports:
+      junit: test/reports/junit*.xml
     expire_in: 1 day
 
 .device_test_env:
@@ -505,6 +503,7 @@ ios_sourcemap:
         --model "${TEST_MODEL}" \
         -m "${MARKER}" \
         --deployment "${DEPLOYMENT}" \
+        --junitxml=reports/junit.xml \
         --tb=short \
         --disable-warnings \
         -v
@@ -520,7 +519,7 @@ ios_sourcemap:
         python scripts/notify_mr.py || true
         set +e
         python -m pytest --rerun-failed-from latest --model "${TEST_MODEL}" --deployment "${DEPLOYMENT}" \
-          --active-sdk "${ACTIVE_SDK}" --tb=short --disable-warnings -v
+          --active-sdk "${ACTIVE_SDK}" --junitxml=reports/junit_rerun.xml --tb=short --disable-warnings -v
         TEST_EXIT=$?
         set -e
       fi

@@ -89,6 +89,50 @@ class ESPOauthModule: NSObject, RCTBridgeModule {
         
         session.start()
     }
+
+    /**
+     * Opens the authorization URL and resolves with the full redirect URL, or
+     * with nil when the person closes the sheet. The session shares the
+     * browser's cookies, so a page that remembers the account can finish
+     * without asking again.
+     *
+     * @param url The OAuth authorization URL to open
+     * @param redirectUri The redirect URI registered for the request; its scheme ends the session
+     */
+    @objc(openAuthSession:redirectUri:resolver:rejecter:)
+    func openAuthSession(_ url: String,
+                         redirectUri: String,
+                         resolver resolve: @escaping RCTPromiseResolveBlock,
+                         rejecter reject: @escaping RCTPromiseRejectBlock) {
+
+        guard let authURL = URL(string: url),
+              let callbackScheme = URL(string: redirectUri)?.scheme else {
+            reject("ESPOauthModuleError", "Invalid URL provided", nil)
+            return
+        }
+
+        session = ASWebAuthenticationSession(url: authURL, callbackURLScheme: callbackScheme) { url, error in
+            if let error = error as? ASWebAuthenticationSessionError, error.code == .canceledLogin {
+                resolve(nil)
+                return
+            }
+            if let error = error {
+                reject("ESPOauthModuleError", "OAuth session failed", error)
+                return
+            }
+            guard let responseURL = url?.absoluteString else {
+                reject("ESPOauthModuleError", "No response URL received", nil)
+                return
+            }
+            resolve(responseURL)
+        }
+
+        session.prefersEphemeralWebBrowserSession = false
+        self.presentationContextProvider = PresentationContextProvider()
+        session.presentationContextProvider = self.presentationContextProvider
+
+        session.start()
+    }
 }
 
 // MARK: - Private Presentation Context Provider

@@ -229,6 +229,7 @@ So each variable lives in exactly one of four places:
 | `ANDROID_HOME` | `~/Library/Android/sdk` | Android SDK; in CI set it to the SDK path installed on the runner. `ANDROID_PATH` is derived from it |
 | `ANDROID_APP_APPLICATION_ID` / `IOS_APP_APPLICATION_ID` / `APP_ACTIVITY` | `com.espressif.novahome` / `com.espressif.nova` / `com.app.MainActivity` | App under test |
 | `IPA_PATH` | `artifacts/ios/app-release.ipa` | iOS binary (Android apk: `artifacts/android/app-release.apk`) |
+| `APP_REGION` | `global` | Set `cn` when testing the Android CN APK: only that build shows the in-app permission purpose dialog, so only then is it probed for |
 | `XCODE_SIGNING_ID` / `UPDATED_WDA_BUNDLE_ID` | `Apple Development` / `com.espressif.WebDriverAgentRunner` | WDA signing identity + bundle id |
 | `FIRMWARE_ROOT` | `firmwares` | Per-chip firmware bundles (relative to `test/`) |
 | `STAKEHOLDER_DEFAULT_RECIPIENTS` / `STAKEHOLDER_SANITY_RECIPIENTS` / `STAKEHOLDER_REGRESSION_RECIPIENTS` | _(empty)_ | JSON arrays of report-email recipients (optional) |

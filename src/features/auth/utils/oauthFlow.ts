@@ -234,6 +234,20 @@ export function isOAuthCancellation(error: unknown): boolean {
 }
 
 /**
+ * Whether an error is the sign-in browser closing without authorising.
+ * @param error Unknown thrown error from OAuth flow.
+ * @returns True when the browser sign-in was cancelled.
+ */
+export function isBrowserOAuthCancellation(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const { code } = error as { code?: unknown };
+  return (
+    code === OAUTH_CANCELLED_ERROR_TAG ||
+    error.message.includes(OAUTH_CANCELLED_ERROR_TAG)
+  );
+}
+
+/**
  * Maps SDK OAuth errors to user-friendly messages using i18n.
  * @param error Unknown thrown error from OAuth flow.
  * @param t i18next translation function (auth namespace keys under `auth.errors.*`).

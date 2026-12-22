@@ -133,6 +133,17 @@ function buildRegionConfig(env: Record<string, string>) {
       userApiBase: env.RMNEO_USER_API_BASE,
       awsRegion: env.RMNEO_AWS_REGION,
       iotEndpoint: env.RMNEO_IOT_ENDPOINT,
+      oauthConfig: {
+        authorizeUrl: env.ESP_SSO_AUTHORIZE_URL || "",
+        tokenUrl: env.ESP_SSO_TOKEN_URL || "",
+        revokeUrl: env.ESP_SSO_REVOKE_URL || "",
+        clientId: env.ESP_SSO_CLIENT_ID || "",
+        redirectUri: env.THIRD_PARTY_AUTH_REDIRECT_URL || "",
+        webClientId: env.ESP_SSO_WEB_CLIENT_ID || "",
+        webRedirectUri: env.ESP_SSO_WEB_REDIRECT_URL || "",
+        scopes: env.ESP_SSO_SCOPES || "openid email profile phone",
+        resource: env.ESP_SSO_RESOURCE || "",
+      },
     },
     websiteLinks: {
       website: env.WEBSITE_LINK,

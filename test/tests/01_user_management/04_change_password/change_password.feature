@@ -5,7 +5,7 @@ Feature: Change Password
     Given the app is launched
     And user should be on login screen
 
-  @sanity
+  @sanity @password_change_submit
   Scenario Outline: Change password with valid credentials
     Given user is on change password screen for "<login_user>"
     When user enters current password "<old_password>", new password "<new_password>" and confirm password "<confirm_password>"
@@ -16,7 +16,7 @@ Feature: Change Password
       | test_case              | login_user        | old_password                | new_password | confirm_password | title                          | message |
       | Valid change password  | registered user 1 | registered user 1 password | Welcome02!   | Welcome02!       | Password changed successfully | ""     |
 
-  @regression
+  @regression @password_change_submit
   Scenario Outline: Password policy failures
     Given user is on change password screen for "<login_user>"
     When user enters current password "<old_password>", new password "<new_password>" and confirm password "<confirm_password>"
@@ -52,3 +52,12 @@ Feature: Change Password
       | Empty old password               | registered user 1 | ""                          | Welcome123   | Welcome123       |
       | Empty new password               | registered user 1 | registered user 1 password | ""           | Welcome123       |
       | Empty confirm new password       | registered user 1 | registered user 1 password | registered user 1 password | ""               |
+
+  @regression @rmneo_only
+  Scenario: Updating an Espressif account password asks first
+    Given user is on change password screen for "registered user 1"
+    When user enters current password "registered user 1 password", new password "Welcome02!" and confirm password "Welcome02!"
+    And user taps "update password"
+    Then the Espressif account warning should be shown
+    When user cancels the Espressif account warning
+    Then user should still be on the change password screen

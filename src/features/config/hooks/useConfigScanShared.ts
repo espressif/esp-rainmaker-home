@@ -8,7 +8,7 @@ import { useState, useRef, useCallback } from "react";
 import { Platform } from "react-native";
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
-import { runtimeConfigManager } from "@config/runtime.config";
+import { DEPLOYMENT_KIND, runtimeConfigManager } from "@config/runtime.config";
 import type { SDKConfig } from "@config/runtime.config";
 import asyncStorageAdapter from "@native-adaptors/implementations/ESPAsyncStorage";
 import { resolveConfigFromScan } from "@features/config/utils/configScan";
@@ -88,6 +88,7 @@ export function useConfigScanShared(): UseConfigScanBaseReturn {
         await runtimeConfigManager.applyAndPersist(
           json.sdk,
           json.config as SDKConfig,
+          DEPLOYMENT_KIND.PRIVATE,
         );
         await runtimeConfigManager.rememberPrivateDeployment(
           json.sdk,
@@ -158,10 +159,15 @@ export function useConfigScanShared(): UseConfigScanBaseReturn {
     if (switchingRef.current) return;
 
     const isAlreadyActive =
+      runtimeConfigManager.deploymentKind === DEPLOYMENT_KIND.PRIVATE &&
       runtimeConfigManager.activeSdk === saved.sdk &&
       runtimeConfigManager.config?.baseUrl === saved.config.baseUrl;
 
-    await runtimeConfigManager.applyAndPersist(saved.sdk, saved.config);
+    await runtimeConfigManager.applyAndPersist(
+      saved.sdk,
+      saved.config,
+      DEPLOYMENT_KIND.PRIVATE,
+    );
 
     if (isAlreadyActive) {
       resetStackTo(router, AUTH_LOGIN_SCREEN_ROUTE);

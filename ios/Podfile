@@ -50,7 +50,7 @@ target 'APP' do
     :privacy_file_aggregation_enabled => podfile_properties['apple.privacyManifestAggregationEnabled'] != 'false',
   )
 
-  pod 'ESPProvision', '>= 3.0.2'
+  pod 'ESPProvision', '>= 3.2.0'
   # AWS IoT MQTT (ESPMQTTModule — parity with Android aws-android-sdk-iot)
   pod 'AWSIoT', '~> 2.40'
   # WeChat SDK (CN login). Bundled in the single iOS binary; the WeChat option
