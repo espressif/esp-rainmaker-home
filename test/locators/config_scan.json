@@ -1,8 +1,4 @@
 {
-  "logo_login": {
-    "by": "id",
-    "value": "logo_login"
-  },
   "button_update_config": {
     "by": "id",
     "value": "button_update_config"
@@ -14,5 +10,13 @@
   "text_config_scan_success": {
     "by": "id",
     "value": "text_config_scan_success"
+  },
+  "text_config_scan_error": {
+    "by": "id",
+    "value": "text_config_scan_error"
+  },
+  "button_confirm_dialog": {
+    "by": "id",
+    "value": "button_confirm_dialog"
   }
 }

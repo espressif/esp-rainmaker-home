@@ -6,54 +6,30 @@
 
 import type { ImageSourcePropType } from "react-native";
 
-import { runtimeConfigManager } from "@config/runtime.config";
-import { getRegionConfig, isCnRegion } from "@config/region.config";
-import { getFeatures } from "@config/features.config";
 import {
-  isBuiltInClassicSdkId,
-  isBuiltInNeoSdkId,
-} from "@config/sdkSession.config";
+  DEPLOYMENT_KIND,
+  runtimeConfigManager,
+  type DeploymentKind,
+} from "@config/runtime.config";
+import { isCnRegion } from "@config/region.config";
+import { getFeatures } from "@config/features.config";
 import classicLogo from "@assets/images/rainmaker-classic-logo.png";
 import neoLogo from "@assets/images/rainmaker-neo-logo.png";
 
-/**
- * The three Landing choices, named so call sites compare against a constant
- * instead of a bare string literal.
- */
-export const DEPLOYMENT_KIND = {
-  RMCLASSIC: "classic",
-  RMNEO: "neo",
-  PRIVATE: "private",
-} as const;
+export { DEPLOYMENT_KIND } from "@config/runtime.config";
 
 /** Which of the three Landing choices the currently-active runtime matches. */
-export type CurrentDeploymentKind =
-  (typeof DEPLOYMENT_KIND)[keyof typeof DEPLOYMENT_KIND];
+export type CurrentDeploymentKind = DeploymentKind;
 
 /**
  * Resolves the active runtime backend to one of the three Landing choices,
  * for display in the Login screen banner and the Landing tile "current" chip.
- *
- * Built-in RainMaker Classic / RainMaker Neo are detected by matching both the SDK id and the
- * base URL against the region's committed defaults — a QR-scanned config
- * can technically reuse an SDK id (RMNeo / RM), so URL is what distinguishes
- * "picked the tile" from "scanned a custom instance running the same stack".
  * Returns `null` before any selection is persisted (Landing hasn't been
  * passed yet), so callers can hide the banner.
  */
 export function getCurrentDeploymentKind(): CurrentDeploymentKind | null {
   if (!runtimeConfigManager.isRuntimeConfigActive) return null;
-  const sdk = runtimeConfigManager.activeSdk;
-  const baseUrl = runtimeConfigManager.config?.baseUrl;
-  const region = getRegionConfig();
-
-  if (isBuiltInClassicSdkId(sdk) && baseUrl === region.rmSdk?.baseUrl) {
-    return DEPLOYMENT_KIND.RMCLASSIC;
-  }
-  if (isBuiltInNeoSdkId(sdk) && baseUrl === region.rmneoSdk?.baseUrl) {
-    return DEPLOYMENT_KIND.RMNEO;
-  }
-  return DEPLOYMENT_KIND.PRIVATE;
+  return runtimeConfigManager.deploymentKind;
 }
 
 /** i18n key for the display label of a given deployment kind. */

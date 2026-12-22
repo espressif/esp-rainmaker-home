@@ -226,7 +226,10 @@
       "deploymentBanner": {
         "change": "Change deployment"
       },
-      "neoCredentialsHint": "You can sign in using your existing RainMaker Classic credentials"
+      "neoCredentialsHint": "You can sign in using your existing RainMaker Classic credentials",
+      "ssoButton": "Sign in with Espressif",
+      "ssoUseDifferentAccount": "Use another account",
+      "ssoTermsText": "I accept the"
     },
     "signup": {
       "title": "Sign Up",
@@ -258,7 +261,12 @@
       "title": "Change Password",
       "updateButton": "Update Password",
       "passwordChangedSuccessfully": "Password changed successfully",
-      "currentPasswordPlaceholder": "Current Password"
+      "currentPasswordPlaceholder": "Current Password",
+      "accountWarning": {
+        "title": "Change password?",
+        "message": "This will change your password and log you out of all Espressif products.",
+        "confirmButton": "Confirm"
+      }
     },
     "validation": {
       "invalidEmail": "Please enter a valid email address",
@@ -301,7 +309,8 @@
       "oauthNoBrowser": "No browser app found. Please install a browser.",
       "oauthErrorWithMessage": "{{message}}",
       "oauthUnknownFailure": "Sign in failed. Please try again.",
-      "oauthLoginFailedTitle": "Sign in failed"
+      "oauthLoginFailedTitle": "Sign in failed",
+      "oauthBrowserClosed": "Sign in cancelled"
     }
   },
   "user": {

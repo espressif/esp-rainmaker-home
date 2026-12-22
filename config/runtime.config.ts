@@ -6,11 +6,29 @@
 
 import { ESPCDFStorageAdapterInterface } from "@store";
 import asyncStorageAdapter from "@native-adaptors/implementations/ESPAsyncStorage";
-import { normalizeSdkIdentifier, type SDKIdentifier } from "./sdk.identifiers";
+import {
+  isRmneoStackSdkId,
+  normalizeSdkIdentifier,
+  type SDKIdentifier,
+} from "./sdk.identifiers";
 import { normalizePersistedSdkId } from "./sdkSession.config";
 import { RUNTIME_CONFIG_STORAGE_KEYS } from "./runtime.keys.config";
+import { getRegionConfig } from "./region.config";
 
 export type { SDKIdentifier } from "./sdk.identifiers";
+
+/** Where a runtime config comes from: built-in Classic, built-in Neo, or a scanned private deployment. */
+export const DEPLOYMENT_KIND = {
+  RMCLASSIC: "classic",
+  RMNEO: "neo",
+  PRIVATE: "private",
+} as const;
+
+/** One of the {@link DEPLOYMENT_KIND} values. */
+export type DeploymentKind =
+  (typeof DEPLOYMENT_KIND)[keyof typeof DEPLOYMENT_KIND];
+
+const DEPLOYMENT_KINDS: readonly string[] = Object.values(DEPLOYMENT_KIND);
 
 /**
  * Origin of the deployment's own admin dashboard, when it publishes one. A private
@@ -39,11 +57,24 @@ export interface ESPRMRuntimeConfig extends DeploymentDashboard, DeploymentBrand
   authProviders?: string[];
 }
 
+/**
+ * OAuth settings of a scanned RainMaker Neo deployment, read from its client
+ * outputs (`espuser-base`). The redirect and scopes come from the region config.
+ */
+export interface DeploymentOauthConfig {
+  authorizeUrl: string;
+  tokenUrl: string;
+  revokeUrl: string;
+  clientId: string;
+  resource?: string;
+}
+
 export interface ESPRMNeoRuntimeConfig extends DeploymentDashboard, DeploymentBrand {
   baseUrl?: string;
   userApiBase?: string;
   awsRegion?: string;
   iotEndpoint?: string;
+  oauthConfig?: DeploymentOauthConfig;
 }
 
 export type SDKConfig = ESPRMRuntimeConfig | ESPRMNeoRuntimeConfig;
@@ -65,7 +96,9 @@ export interface PrivateDeployment {
 class RuntimeConfigManager {
   private _sdk: SDKIdentifier | null = null;
   private _config: SDKConfig | null = null;
+  private _kind: DeploymentKind | null = null;
   private _privateDeployment: PrivateDeployment | null = null;
+  private _termsAcceptedKind: DeploymentKind | null = null;
   private _storageAdapter: ESPCDFStorageAdapterInterface;
 
   constructor(storageAdapter: ESPCDFStorageAdapterInterface = asyncStorageAdapter) {
@@ -152,6 +185,68 @@ class RuntimeConfigManager {
     } catch {
       this._privateDeployment = null;
     }
+
+    await this._loadDeploymentKind();
+
+    try {
+      const accepted = await this._storageAdapter.getItem(
+        RUNTIME_CONFIG_STORAGE_KEYS.TERMS_ACCEPTED_KIND
+      );
+      this._termsAcceptedKind =
+        accepted && DEPLOYMENT_KINDS.includes(accepted)
+          ? (accepted as DeploymentKind)
+          : null;
+    } catch {
+      this._termsAcceptedKind = null;
+    }
+  }
+
+  /**
+   * Reads the deployment kind of the active config. A config saved
+   * without one gets it once from {@link _inferDeploymentKind}.
+   */
+  private async _loadDeploymentKind(): Promise<void> {
+    if (!this.isRuntimeConfigActive) {
+      this._kind = null;
+      return;
+    }
+    try {
+      const stored = await this._storageAdapter.getItem(
+        RUNTIME_CONFIG_STORAGE_KEYS.KIND
+      );
+      if (stored && DEPLOYMENT_KINDS.includes(stored)) {
+        this._kind = stored as DeploymentKind;
+        return;
+      }
+      this._kind = this._inferDeploymentKind();
+      await this._storageAdapter.setItem(
+        RUNTIME_CONFIG_STORAGE_KEYS.KIND,
+        this._kind
+      );
+    } catch {
+      this._kind = this._inferDeploymentKind();
+    }
+  }
+
+  /**
+   * Deployment kind of an active config that was saved without one. Built-in
+   * only when its base URL is the region's built-in one, otherwise private.
+   */
+  private _inferDeploymentKind(): DeploymentKind {
+    const saved = this._privateDeployment;
+    const baseUrl = this._config?.baseUrl;
+    if (saved && saved.sdk === this._sdk && saved.config.baseUrl === baseUrl) {
+      return DEPLOYMENT_KIND.PRIVATE;
+    }
+    const region = getRegionConfig();
+    if (isRmneoStackSdkId(this._sdk)) {
+      return baseUrl === region.rmneoSdk?.baseUrl
+        ? DEPLOYMENT_KIND.RMNEO
+        : DEPLOYMENT_KIND.PRIVATE;
+    }
+    return baseUrl === region.rmSdk?.baseUrl
+      ? DEPLOYMENT_KIND.RMCLASSIC
+      : DEPLOYMENT_KIND.PRIVATE;
   }
 
   /**
@@ -179,15 +274,28 @@ class RuntimeConfigManager {
    * Called by ConfigScan screen after JSON is fetched and validated.
    * @param sdk - Target SDK id (must be a supported {@link SDKIdentifier})
    * @param config - Cloud config for that SDK
+   * @param kind - Deployment kind of the config
    */
-  async applyAndPersist(sdk: SDKIdentifier, config: SDKConfig): Promise<void> {
+  async applyAndPersist(
+    sdk: SDKIdentifier,
+    config: SDKConfig,
+    kind: DeploymentKind
+  ): Promise<void> {
     await this._storageAdapter.setItem(RUNTIME_CONFIG_STORAGE_KEYS.SDK, sdk);
     await this._storageAdapter.setItem(
       RUNTIME_CONFIG_STORAGE_KEYS.CONFIG,
       JSON.stringify(config)
     );
+    await this._storageAdapter.setItem(RUNTIME_CONFIG_STORAGE_KEYS.KIND, kind);
+    if (this._termsAcceptedKind !== null && this._termsAcceptedKind !== kind) {
+      await this._storageAdapter.removeItem(
+        RUNTIME_CONFIG_STORAGE_KEYS.TERMS_ACCEPTED_KIND
+      );
+      this._termsAcceptedKind = null;
+    }
     this._sdk = sdk;
     this._config = config;
+    this._kind = kind;
   }
 
   /**
@@ -197,6 +305,7 @@ class RuntimeConfigManager {
   async reset(): Promise<void> {
     await this._storageAdapter.removeItem(RUNTIME_CONFIG_STORAGE_KEYS.SDK);
     await this._storageAdapter.removeItem(RUNTIME_CONFIG_STORAGE_KEYS.CONFIG);
+    await this._storageAdapter.removeItem(RUNTIME_CONFIG_STORAGE_KEYS.KIND);
     await this._storageAdapter.removeItem(
       RUNTIME_CONFIG_STORAGE_KEYS.PRIVATE_SDK
     );
@@ -206,8 +315,13 @@ class RuntimeConfigManager {
     await this._storageAdapter.removeItem(
       RUNTIME_CONFIG_STORAGE_KEYS.ACTIVE_BRAND_JSON
     );
+    await this._storageAdapter.removeItem(
+      RUNTIME_CONFIG_STORAGE_KEYS.TERMS_ACCEPTED_KIND
+    );
+    this._termsAcceptedKind = null;
     this._sdk = null;
     this._config = null;
+    this._kind = null;
     this._privateDeployment = null;
   }
 
@@ -217,6 +331,26 @@ class RuntimeConfigManager {
 
   get config(): SDKConfig | null {
     return this._config;
+  }
+
+  /** Deployment kind of the active config, or null when none is active. */
+  get deploymentKind(): DeploymentKind | null {
+    return this._kind;
+  }
+
+  /** True when the terms were accepted for the active deployment kind. */
+  get areTermsAccepted(): boolean {
+    return this._kind !== null && this._termsAcceptedKind === this._kind;
+  }
+
+  /** Saves that the terms were accepted for the active deployment kind. */
+  async acceptTerms(): Promise<void> {
+    if (this._kind === null) return;
+    await this._storageAdapter.setItem(
+      RUNTIME_CONFIG_STORAGE_KEYS.TERMS_ACCEPTED_KIND,
+      this._kind
+    );
+    this._termsAcceptedKind = this._kind;
   }
 
   /** Last scanned private deployment, or null if none was ever configured. */

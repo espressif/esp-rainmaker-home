@@ -283,6 +283,14 @@ def e2e_device_hold(resource_manager):
         resource_manager.release(resource.mac_address)
 
 
+SIGN_IN_FORM_SUITES = ("01_signup", "02_login", "03_forgot_password", "07_third_party_login")
+
+
+def exercises_sign_in_form(nodeid) -> bool:
+    """True for the suites whose subject is the sign-in, sign-up or password-reset form; every other test only needs a signed-in account."""
+    return any(f"01_user_management/{suite}/" in str(nodeid) for suite in SIGN_IN_FORM_SUITES)
+
+
 @pytest.fixture(scope="session")
 def login_session_state():
     """Last successfully logged-in email, tracked across scenarios so a non-user-management test can reuse an already-logged-in session (iOS keeps the login even as the per-test driver is recreated)."""
@@ -300,18 +308,7 @@ def login_with_credentials(
     registered_user_password_resolver,
     login_session_state,
 ):
-    email = registered_user_resolver(email)
-    resolved_password = registered_user_password_resolver(password)
-    logged_in = getattr(helper.login, "logged_in_on_entry", False)
-    is_user_mgmt = "01_user_management" in str(getattr(request.node, "nodeid", ""))
-    if logged_in and not is_user_mgmt and email == login_session_state.get("email"):
-        logger.info("Session already logged in as %s; reusing it (skipping re-login)", email)
-        helper.home.go_home()
-        return
-    if logged_in:
-        helper.login.logout_to_login_screen()
-    helper.login.perform_login(email, resolved_password)
-    login_session_state["email"] = email
+    helper.login.login_as(registered_user_resolver(email), registered_user_password_resolver(password), login_session_state)
 
 
 def _coerce_param_value(value):
@@ -331,6 +328,12 @@ def _coerce_param_value(value):
 def primary_cloud(pytestconfig, registered_user_resolver, registered_user_password_resolver):
     """Deployment-appropriate cloud client authenticated as 'registered user 1' (None if uri/creds unavailable)."""
     return _cloud_for_user(pytestconfig, registered_user_resolver, registered_user_password_resolver)
+
+
+@pytest.fixture
+def primary_cloud_factory(pytestconfig, registered_user_resolver, registered_user_password_resolver):
+    """Builds the 'registered user 1' cloud client on demand, for teardown paths that need it only after a failure."""
+    return lambda: _cloud_for_user(pytestconfig, registered_user_resolver, registered_user_password_resolver)
 
 
 def _cloud_for_user(pytestconfig, registered_user_resolver, registered_user_password_resolver):
@@ -456,6 +459,16 @@ def _e2e_node_live(cloud, device_serial, node_id, fw_name, target_name, timeout=
 
 
 _E2E_FIRST_ACQUIRE_WAIT_S = 120
+
+
+def _remove_dead_nodes_named(cloud, name):
+    """Unmap the account's offline nodes called `name` so by-name lookups stay unambiguous."""
+    if cloud is None:
+        return
+    for node in cloud.nodes():
+        if (node.get("name") or "") == name and not node.get("online"):
+            cloud.remove_node(node["node_id"])
+            e2e_log.info("Removed dead node %s named %s", node["node_id"], name)
 
 
 def _provision_reserved_chip(cloud, helper, hardware_session, resource_manager, request,
@@ -584,14 +597,14 @@ def reserve_online_device(request, helper, hardware_session, resource_manager, h
             if resource in hardware_session.get("resources", []):
                 hardware_session["resources"].remove(resource)
 
+        _remove_dead_nodes_named(cloud, device_name)
         if reusing:
             e2e_log.info("Reusing online E2E chip %s (node %s) on %s", chosen.mac_address, chosen_node, chosen.port)
         else:
             _provision_reserved_chip(cloud, helper, hardware_session, resource_manager, request,
                                      provision_config_resolver, device_name, chosen, chip_type)
             provisioned_now = True
-            if not chosen_node:
-                chosen_node = _read_node_id_from_serial(resource_manager, chosen, timeout=15)
+            chosen_node = _read_node_id_from_serial(resource_manager, chosen, timeout=15) or chosen_node
 
         e2e_device_hold["resource"] = chosen
         e2e_device_hold["node_id"] = chosen_node
@@ -817,24 +830,67 @@ def land_on_home_page(helper):
     assert helper.home.wait_home_after_login(), "Should be on home screen"
 
 @given("user should be on login screen")
-def given_login_screen(request, helper):
-    """Ensure app is on login screen; force logout for user-management flows, else defer it."""
+def given_login_screen(request, helper, login_session_state):
+    """Ensure app is on login screen; force logout only for the suites that exercise the sign-in form."""
     from utils.registered_user_resolver import deployment_type
     first_launch = not getattr(request.session, "_landing_handled", False)
+    fresh_sign_in = exercises_sign_in_form(getattr(request.node, "nodeid", ""))
+    fresh_app = first_launch or getattr(request.node, "_fresh_app_data", False)
     settled = helper.login.dismiss_landing_if_shown(
         deployment_type(request.config.getoption("--deployment")),
         timeout=90 if first_launch else POST_LANDING_SETTLE_TIMEOUT,
+        landing_expected=fresh_app,
     )
     if settled:
         request.session._landing_handled = True
-    is_user_mgmt = "01_user_management" in str(getattr(request.node, "nodeid", ""))
-    helper.login.ensure_login_screen(force_logout=is_user_mgmt)
+    if fresh_sign_in:
+        login_session_state.pop("email", None)
+    helper.login.ensure_login_screen(force_logout=fresh_sign_in, fresh_app=fresh_app)
 
 
 @then("user should be on login screen")
-def then_login_screen(helper):
-    """Assert login screen is displayed"""
+def then_login_screen(helper, login_session_state):
+    """Assert login screen is displayed and end session reuse."""
+    login_session_state.pop("email", None)
     assert helper.login.check_screen_displayed(timeout=7), "Login screen is not displayed"
+
+
+@when("user opens the Espressif sign-in page")
+def open_espressif_page(helper):
+    helper.oauth_login.open_espressif_sign_in()
+
+
+@when(parsers.parse('user taps the "{provider}" login button'))
+def tap_provider_button(helper, provider):
+    helper.oauth_login.tap_provider(provider)
+
+
+@then(parsers.parse('the "{provider}" auth page should open'))
+def auth_page_should_open(helper, provider):
+    assert helper.oauth_login.wait_for_auth_page(provider), f"{provider} auth page did not open"
+
+
+@when("user cancels the third-party login")
+def cancel_third_party_login(helper):
+    helper.oauth_login.cancel_auth()
+
+
+@when("user logs out of the app")
+def logout_of_app(helper, login_session_state):
+    helper.oauth_login._ios_dismiss_local_network_dialog()
+    login_session_state.pop("email", None)
+    helper.login.logout_to_login_screen()
+
+
+@when("user restarts the app")
+def restart_app(helper):
+    """Reopen the app and wait until it shows login or home."""
+    helper.login.relaunch_app()
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        if helper.login.check_screen_displayed(timeout=1) or helper.home.check_screen_displayed(timeout=1):
+            return
+    raise AssertionError("Neither login nor home shown within 30s of reopening the app")
 
 
 def _get_model_index_based_port(model: str, base_port: int = 4444, port_increment: int = 1000) -> int:
@@ -1698,9 +1754,60 @@ def app_installer(request, device_reboot):
 
     yield
 
+@pytest.fixture(scope="module")
+def ios_module_session():
+    """The iOS WebDriver session shared by the tests of one module."""
+    shared = {"driver": None, "reusable": False}
+    yield shared
+    _quit_driver(shared["driver"])
+
+
+def _quit_driver(driver_instance):
+    """Quit a WebDriver session; a session that is already gone is not an error."""
+    if driver_instance is None:
+        return
+    try:
+        driver_instance.quit()
+    except Exception:
+        pass
+
+
+def _relaunch_app_in_session(driver_instance):
+    """Start the app as a new process inside the kept session, with the settings a new session starts with."""
+    bundle = driver_instance._test_info["capabilities"]["bundleId"]
+    driver_instance.update_settings({"waitForIdleTimeout": 0, "defaultActiveApplication": "auto"})
+    driver_instance.terminate_app(bundle)
+    driver_instance.activate_app(bundle)
+    driver_instance.update_settings({"waitForIdleTimeout": 2, "animationCoolOffTimeout": 1})
+
+
+def _reusable_ios_session(shared):
+    """The module's session with the app relaunched, or None when the test needs a new session."""
+    if shared is None or shared["driver"] is None:
+        return None
+    kept, shared["driver"] = shared["driver"], None
+    if shared["reusable"]:
+        shared["reusable"] = False
+        try:
+            _relaunch_app_in_session(kept)
+            shared["driver"] = kept
+            return kept
+        except Exception as error:
+            logger.warning("iOS session could not be reused (%s); starting a new one", error)
+    _quit_driver(kept)
+    return None
+
+
+def _release_idle_scan_window():
+    """Give the scan window back unless a QR is still shown."""
+    from hardware.qr import QrDisplay, ScanWindow
+    if not QrDisplay._active:
+        ScanWindow.release()
+
+
 @pytest.fixture(scope="function")
-def driver(request, appium_grid, app_installer):
-    """Single driver fixture optimized for parallel execution"""
+def driver(request, appium_grid, app_installer, ios_module_session):
+    """One session per test on Android; on iOS one session per module, with the app relaunched for each test."""
     
     models = request.config.getoption("--model")
     
@@ -1723,7 +1830,24 @@ def driver(request, appium_grid, app_installer):
     # Build capabilities and create appropriate options object
     capabilities = appium_grid.get_capabilities_for_model(model)
     platform = capabilities.get("platformName", "Android").lower()
-    
+    signed_in_test = not exercises_sign_in_form(request.node.nodeid)
+    keeps_app_data = (platform == "android" and signed_in_test
+                      and getattr(request.session, "_app_data_from_signed_in_test", False))
+    request.session._app_data_from_signed_in_test = False
+    if keeps_app_data:
+        capabilities["noReset"] = True
+        capabilities["forceAppLaunch"] = True
+    request.node._fresh_app_data = platform == "android" and not keeps_app_data
+
+    shared = ios_module_session if platform == "ios" else None
+    kept = _reusable_ios_session(shared)
+    if kept is not None:
+        try:
+            yield kept
+        finally:
+            _release_idle_scan_window()
+        return
+
     driver_instance = None
     try:
         # Create appropriate options object based on platform
@@ -1781,8 +1905,8 @@ def driver(request, appium_grid, app_installer):
                 driver_instance.update_settings({"waitForIdleTimeout": 200})
                 logger.info("Android: waitForIdleTimeout=200")
             elif platform == "ios":
-                driver_instance.update_settings({"animationCoolOffTimeout": 1})
-                logger.info("iOS: animationCoolOffTimeout=1")
+                driver_instance.update_settings({"waitForIdleTimeout": 2, "animationCoolOffTimeout": 1})
+                logger.info("iOS: waitForIdleTimeout=2 after launch, animationCoolOffTimeout=1")
         except Exception as e:
             logger.warning(f"Failed to update driver settings: {e}")
         
@@ -1792,19 +1916,20 @@ def driver(request, appium_grid, app_installer):
             "capabilities": capabilities,
             "server_url": server_url
         }
-        
+        request.session._app_data_from_signed_in_test = signed_in_test
+        if shared is not None:
+            shared["driver"] = driver_instance
+            shared["reusable"] = False
+
         yield driver_instance
         
     except Exception as e:
         pytest.skip(f"Failed to create driver for {model}: {e}")
     
     finally:
-        # Cleanup driver
-        if driver_instance:
-            try:
-                driver_instance.quit()
-            except Exception:
-                pass  # Ignore cleanup errors
+        if shared is None:
+            _quit_driver(driver_instance)
+        _release_idle_scan_window()
 
 def _expected_app_version_display() -> str:
     """Expected app version string as shown in UI (e.g. 'Version 3.5.0 (57) (a1b2c3d)')."""
@@ -1846,6 +1971,8 @@ def per_test_debug_dir(request):
     set_cloud_log_path(artifact_dir.root / "cloud_api.jsonl")
     yield artifact_dir
     set_cloud_log_path(None)
+    from hardware.qr import QrDisplay
+    QrDisplay.close()
 
 
 @pytest.fixture(scope="function")
@@ -1996,6 +2123,11 @@ def pytest_runtest_makereport(item, call):
     outcome = yield
     report = outcome.get_result()
     
+    if call.when == "call" and hasattr(item, "funcargs"):
+        shared = item.funcargs.get("ios_module_session")
+        if shared:
+            shared["reusable"] = report.outcome == "passed"
+
     # Mark hardware allocation failed
     if call.when == "call" and report.outcome in ("failed", "error") and hasattr(item, "funcargs"):
         hardware_session = item.funcargs.get("hardware_session")

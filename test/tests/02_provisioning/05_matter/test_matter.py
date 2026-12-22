@@ -22,6 +22,7 @@ def add_device_via(helper, method):
     if method == "scan qr":
         # Add Device opens the QR scanner directly, so there is no option to pick.
         helper.add_device.open_from_home()
+        helper.scan_qr.grant_runtime_permissions_if_needed()
     elif method == "manual pairing code":
         # The provisioning-option list is only reachable from that scanner;
         # open_selection_from_scanner() opens Add Device itself when needed.
@@ -39,9 +40,18 @@ def enter_matter_pairing_code(helper, matter_device):
 
 
 @when("user completes the ecosystem commissioning")
-def complete_ecosystem_commissioning(helper, matter_light_name):
+def complete_ecosystem_commissioning(helper, matter_light_name, matter_device):
     # iOS names the light in Apple's sheet; Android names it in the app afterwards.
-    helper.matter_commissioning.complete_commissioning(name=unique_device_name(matter_light_name))
+    try:
+        helper.matter_commissioning.complete_commissioning(name=unique_device_name(matter_light_name))
+    except RuntimeError as error:
+        if not matter_device.idle_ble_link_after_cancelled_attempt():
+            raise
+        raise RuntimeError(
+            f"{error}. Device log: the platform cancelled its first attempt, then a BLE link was opened to the "
+            "device without starting a Matter session; the device stops advertising while that link is up, so the "
+            "platform could not find it for the next attempt (platform/firmware side, not the app)."
+        ) from error
 
 
 @then("the matter device should be commissioned successfully")

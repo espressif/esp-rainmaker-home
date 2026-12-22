@@ -4,8 +4,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from "react";
+import React from "react";
 import { View, StyleSheet } from "react-native";
+import { observer } from "mobx-react-lite";
 
 import { tokens } from "@shared/theme/tokens";
 import { globalStyles } from "@shared/theme/globalStyleSheet";
@@ -20,28 +21,40 @@ import { CDF_EXTERNAL_PROPERTIES } from "@shared/utils/constants";
 import { getFeatures } from "@config/features.config";
 
 /**
+ * Change password row, hidden after an OAuth sign-in whose account has no
+ * password to change. Only this row re-renders when that flag changes.
+ */
+const ChangePasswordSection: React.FC = observer(() => {
+  const router = useRouter();
+  const { store } = useCDF();
+  const { t } = useTranslation();
+
+  if (store?.userStore[CDF_EXTERNAL_PROPERTIES.IS_OAUTH_LOGIN] === true) {
+    return null;
+  }
+
+  return (
+    <SettingsSection qaId="section_account_security">
+      <SettingsItem
+        icon={<Key size={20} color={tokens.colors.primary} />}
+        title={t("user.accountSecurity.changePassword")}
+        type="navigation"
+        onPress={() => router.push("/(auth)/ChangePassword")}
+        showSeparator={false}
+        qaId="change_password"
+      />
+    </SettingsSection>
+  );
+});
+
+/**
  * Renders the account security UI section.
  * Delete Account is SDK-gated (unavailable on Neo).
  */
 const AccountSecurity: React.FC = () => {
   const router = useRouter();
-  const { store } = useCDF();
   const { t } = useTranslation();
-  const [isThirdPartyLogin, setIsThirdPartyLogin] = useState(false);
   const { accountDeletion } = getFeatures();
-
-  useEffect(() => {
-    setIsThirdPartyLogin(
-      store?.userStore[CDF_EXTERNAL_PROPERTIES.IS_OAUTH_LOGIN] || false,
-    );
-  }, [store]);
-
-  /**
-   * Navigates to the change-password flow.
-   */
-  const handleChangePassword = () => {
-    router.push("/(auth)/ChangePassword");
-  };
 
   /**
    * Navigates to the delete-account flow when the SDK supports it.
@@ -64,18 +77,7 @@ const AccountSecurity: React.FC = () => {
         }}
         qaId="screen_wrapper_account_security"
       >
-        {!isThirdPartyLogin && (
-          <SettingsSection qaId="section_account_security">
-            <SettingsItem
-              icon={<Key size={20} color={tokens.colors.primary} />}
-              title={t("user.accountSecurity.changePassword")}
-              type="navigation"
-              onPress={handleChangePassword}
-              showSeparator={false}
-              qaId="change_password"
-            />
-          </SettingsSection>
-        )}
+        <ChangePasswordSection />
 
         {accountDeletion && (
           <View

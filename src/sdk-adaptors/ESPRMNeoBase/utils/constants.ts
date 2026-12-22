@@ -240,6 +240,8 @@ export const ESPRMNEO_USER_LOG_CLOUD_WRITE_REGISTER_FAILED =
   "Could not register node for cloud writes:";
 export const ESPRMNEO_USER_LOG_INITIAL_USER_INFO_FAILED =
   "Failed to fetch initial user info:";
+export const ESPRMNEO_USER_LOG_SESSION_END_CLEANUP_FAILED =
+  "Cleanup after the session ended failed:";
 
 /**
  * Builds the error when `subscribeToEvent` is called for an unsupported event.
@@ -396,8 +398,6 @@ export const ESPRMNEO_AUTH_DESC_VERIFICATION_CODE_SENT_FALLBACK_RECIPIENT =
   "your email";
 
 // AUTH ERROR MESSAGES
-export const ESPRMNEO_AUTH_ERR_LOGIN_WITH_OAUTH_UNSUPPORTED =
-  "RMNeoBase SDK does not support loginWithOauth";
 export const ESPRMNEO_AUTH_ERR_LOGIN_WITH_CODE_UNSUPPORTED =
   "RMNeoBase SDK does not support loginWithCode";
 export const ESPRMNEO_AUTH_ERR_LOGIN_NO_USER = "Login failed: No user returned";

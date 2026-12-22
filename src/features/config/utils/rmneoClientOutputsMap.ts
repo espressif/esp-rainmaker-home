@@ -4,7 +4,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { ESPRMNeoRuntimeConfig, ScannedConfigPayload } from "@config/runtime.config";
+import type {
+  DeploymentOauthConfig,
+  ESPRMNeoRuntimeConfig,
+  ScannedConfigPayload,
+} from "@config/runtime.config";
 import { getBuiltInNeoSdkId } from "@config/sdkSession.config";
 import {
   CLIENT_OUTPUTS_DASHBOARD_KEY,
@@ -73,6 +77,33 @@ function pickUserApiUrl(userBase: Record<string, unknown>): string | undefined {
       "CreateCommonBaseResourcesEspUserApiEndpointB000E4CB"
     )
   );
+}
+
+/**
+ * Reads the deployment's OAuth settings from `espuser-base`, with the access
+ * token resource from `rmng-base`.
+ * @param userBase - `espuser-base` object
+ * @param stack - `rmng-base` object
+ * @returns The OAuth settings, or undefined when any required output is missing
+ */
+function pickOauthConfig(
+  userBase: Record<string, unknown>,
+  stack: Record<string, unknown>
+): DeploymentOauthConfig | undefined {
+  const authorizeUrl = readNonEmptyString(userBase, "EspUserAuthorizeUrl");
+  const tokenUrl = readNonEmptyString(userBase, "EspUserTokenUrl");
+  const revokeUrl = readNonEmptyString(userBase, "EspUserRevokeUrl");
+  const clientId = readNonEmptyString(userBase, "HomeAppClientId");
+  if (!authorizeUrl || !tokenUrl || !revokeUrl || !clientId) {
+    return undefined;
+  }
+  return {
+    authorizeUrl,
+    tokenUrl,
+    revokeUrl,
+    clientId,
+    resource: readNonEmptyString(stack, "RmngApiResource"),
+  };
 }
 
 /**
@@ -179,6 +210,7 @@ export function mapRmneoClientOutputsToScannedPayload(
     awsRegion,
     iotEndpoint: normalizeIotEndpoint(iotRaw),
     dashboardUrl: readDashboardUrlFromClientOutputs(value),
+    oauthConfig: pickOauthConfig(userBaseRaw, stack),
   };
 
   // Same SDK id Landing uses for built-in Neo (`getBuiltInNeoSdkId`): native

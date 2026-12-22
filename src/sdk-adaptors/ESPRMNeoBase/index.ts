@@ -17,6 +17,7 @@ import {
     ESPSDKAdaptorAPIResponse
 } from "@store";
 import {
+    AuthErrorCodes,
     ESPRMNeoBase,
     ESPRMNeoAuth,
     ESPRMNeoBaseConfig,
@@ -42,7 +43,6 @@ import {
     ESPRMNEO_AUTH_ERR_LOGIN_FAILED,
     ESPRMNEO_AUTH_ERR_LOGIN_NO_USER,
     ESPRMNEO_AUTH_ERR_LOGIN_WITH_CODE_UNSUPPORTED,
-    ESPRMNEO_AUTH_ERR_LOGIN_WITH_OAUTH_UNSUPPORTED,
     ESPRMNEO_AUTH_ERR_NO_LOGGED_IN_USER,
     ESPRMNEO_AUTH_ERR_RESET_PASSWORD,
     ESPRMNEO_AUTH_ERR_SEND_PASSWORD_RECOVERY_CODE,
@@ -55,7 +55,7 @@ import {
 import { Logger } from "./utils/logger";
 import { setCloudUpdateFilter } from "./utils/helpers/cloudUpdateFilter";
 import { clearParamDeliveries } from "./utils/helpers/paramDeliveryHelpers";
-import { SUCESS } from "@shared/utils/constants";
+import { OAUTH_CANCELLED_ERROR_TAG, SUCESS } from "@shared/utils/constants";
 import { ESPRMNeoBaseAdaptorIdentifier } from "@config/sdk.identifiers";
 import { retryOnNetworkFailure } from "@sdk-adaptors/shared/utils/networkRetry";
 
@@ -67,8 +67,8 @@ export { ESPRMNeoBaseAdaptorIdentifier };
  * Wraps `ESPRMNeoAuth` and exposes the auth surface (`login`, signup, password
  * recovery, current-user lookup) as CDF `{ status, description, data? }` responses.
  * All errors are normalized via {@link throwNormalizedRmneoError} so auth hooks can
- * surface a consistent `description` in toasts. OAuth/code login are intentionally
- * unsupported and throw.
+ * surface a consistent `description` in toasts. OAuth login opens the Neo
+ * sign-in page; code login is not supported and throws.
  */
 export class ESPRMNeoBaseSDKAdaptor implements ESPSDKAdaptor {
     config: ESPRMNeoBaseConfig;
@@ -128,13 +128,40 @@ export class ESPRMNeoBaseSDKAdaptor implements ESPSDKAdaptor {
     }
 
     /**
-     * Not supported by RMNeoBase — OAuth login is unavailable in this SDK.
-     * @param _input - Unused OAuth login request payload.
-     * @returns Never resolves; always throws.
-     * @throws Error indicating OAuth login is unsupported.
+     * Signs in through the Neo sign-in page in the browser and returns the CDF
+     * user. `identityProvider` is ignored, as Neo has one sign-in page.
+     * `prompt: "login"` makes the page ask for the account again.
+     * @param input - CDF OAuth login request payload.
+     * @returns CDF response with the signed-in user in `data`.
+     * @throws An error with code `OAUTH_CANCELLED_ERROR_TAG` when the person
+     *   closed the browser, otherwise a normalized login error.
      */
-    async loginWithOauth(_input: ESPSDKAdaptorAPIRequest<ESPCDFLoginWithOauthRequestPayload>): Promise<ESPSDKAdaptorAPIDataResponse<ESPCDFUser>> {
-        throw new Error(ESPRMNEO_AUTH_ERR_LOGIN_WITH_OAUTH_UNSUPPORTED);
+    async loginWithOauth(input: ESPSDKAdaptorAPIRequest<ESPCDFLoginWithOauthRequestPayload>): Promise<ESPSDKAdaptorAPIDataResponse<ESPCDFUser>> {
+        try {
+            const prompt = input?.request?.prompt;
+            const esprmngUser = await this._authInstance.loginWithOauth(
+                prompt ? { prompt } : undefined,
+            );
+            const cdfUser = this.transformUser(
+                esprmngUser,
+                await getRmneoUserIdFromIdToken(esprmngUser),
+            );
+            return {
+                status: SUCESS,
+                description: ESPRMNEO_AUTH_DESC_LOGIN_SUCCESS,
+                data: cdfUser,
+            };
+        } catch (error) {
+            if ((error as { code?: unknown })?.code === AuthErrorCodes.OAUTH_CANCELLED) {
+                throw Object.assign(new Error(OAUTH_CANCELLED_ERROR_TAG), {
+                    code: OAUTH_CANCELLED_ERROR_TAG,
+                });
+            }
+            Logger.error(ESPRMNEO_AUTH_LOG_LOGIN_RAW_SDK_ERROR, error);
+            const mapped = mapRMNeoLoginCatchError(error);
+            if (mapped) throw mapped;
+            throwNormalizedRmneoError(error, ESPRMNEO_AUTH_ERR_LOGIN_FAILED);
+        }
     }
 
     /**

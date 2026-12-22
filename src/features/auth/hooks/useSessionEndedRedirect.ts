@@ -10,6 +10,7 @@ import { useCDF } from "@shared/hooks/useCDF";
 import { endUserSession } from "@shared/utils/userSession";
 import { resetStackTo } from "@shared/utils/navigation";
 import { getPreAuthRoute } from "@features/landing";
+import { CDF_EXTERNAL_PROPERTIES } from "@shared/utils/constants";
 
 /**
  * Takes the user to the login screen when the CDF reports the session ended
@@ -28,6 +29,7 @@ export function useSessionEndedRedirect(): void {
       void (async () => {
         await endUserSession();
         store.groupStore.currentHomeId = null;
+        store.userStore[CDF_EXTERNAL_PROPERTIES.IS_OAUTH_LOGIN] = false;
         setESPCDFUser(null);
         resetStackTo(router, getPreAuthRoute() as never);
       })();

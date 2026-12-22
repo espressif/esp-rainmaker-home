@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { useToast } from "@shared/hooks/useToast";
 import { resetStackTo } from "@shared/utils/navigation";
 import { endUserSession } from "@shared/utils/userSession";
+import { isEspressifAccountSignIn } from "@config/features.config";
 import {
   createPasswordValidator,
   createNewPasswordValidator,
@@ -33,6 +34,9 @@ export function useChangePassword() {
   const [isOldPasswordValid, setIsOldPasswordValid] = useState(false);
   const [isNewPasswordValid, setIsNewPasswordValid] = useState(false);
   const [isConfirmPasswordValid, setIsConfirmPasswordValid] = useState(false);
+  const [isAccountWarningOpen, setIsAccountWarningOpen] = useState(false);
+  // An Espressif account password change is confirmed first.
+  const isEspressifAccount = isEspressifAccountSignIn();
   const [isLoading, setIsLoading] = useState(false);
 
   const oldPasswordValidator = createPasswordValidator(t);
@@ -65,17 +69,43 @@ export function useChangePassword() {
     setIsConfirmPasswordValid(isValid);
   };
 
-  const handleSubmit = async () => {
-    if (
-      !isOldPasswordValid ||
-      !isNewPasswordValid ||
-      !isConfirmPasswordValid ||
-      !oldPassword ||
-      !newPassword ||
-      !confirmPassword
-    ) {
+  const isFormComplete =
+    isOldPasswordValid &&
+    isNewPasswordValid &&
+    isConfirmPasswordValid &&
+    !!oldPassword &&
+    !!newPassword &&
+    !!confirmPassword;
+
+  /**
+   * Changes the password, after the account warning for an Espressif account.
+   */
+  const handleUpdatePassword = () => {
+    if (!isFormComplete) return;
+    if (isEspressifAccount) {
+      setIsAccountWarningOpen(true);
       return;
     }
+    void handleSubmit();
+  };
+
+  /**
+   * Closes the account warning and changes the password.
+   */
+  const confirmAccountWarning = () => {
+    setIsAccountWarningOpen(false);
+    void handleSubmit();
+  };
+
+  /**
+   * Closes the account warning without changing the password.
+   */
+  const cancelAccountWarning = () => {
+    setIsAccountWarningOpen(false);
+  };
+
+  const handleSubmit = async () => {
+    if (!isFormComplete) return;
 
     setIsLoading(true);
     try {
@@ -112,6 +142,10 @@ export function useChangePassword() {
     handleOldPasswordChange,
     handleNewPasswordChange,
     handleConfirmPasswordChange,
-    handleSubmit,
+    handleUpdatePassword,
+    isEspressifAccount,
+    isAccountWarningOpen,
+    confirmAccountWarning,
+    cancelAccountWarning,
   };
 }

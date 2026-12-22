@@ -24,7 +24,9 @@ import {
 } from "@store";
 import {
   ESPRMNeoBase,
+  ESPRMNeoEventType,
   ESPRMNeoUser,
+  ESPSessionEndedData,
   clearAllNcfgVersionMarkers,
 } from "@espressif/rainmaker-neo-base-sdk";
 import { ESPRMNeoBaseAdaptorIdentifier } from "@config/sdk.identifiers";
@@ -88,6 +90,7 @@ import {
   ESPRMNEO_USER_LOG_CONFIRM_ACCOUNT_DELETION_UNSUPPORTED,
   ESPRMNEO_USER_LOG_CUSTOM_DATA_NO_USER_ID,
   ESPRMNEO_USER_LOG_INITIAL_USER_INFO_FAILED,
+  ESPRMNEO_USER_LOG_SESSION_END_CLEANUP_FAILED,
   ESPRMNEO_USER_LOG_REQUEST_ACCOUNT_DELETION_UNSUPPORTED,
   ESPRMNEO_USER_LOG_UPDATE_NAME_UNSUPPORTED,
   formatRmneoSubscribeToEventUnsupported,
@@ -280,6 +283,7 @@ export function transformToESPCDFUser(
         unsubscribeFromNodeUpdates(nodeSubscriptionState),
       ]);
 
+      esprmneoUser.unsubscribe(ESPRMNeoEventType.sessionEnded);
       try {
         await esprmneoUser.logout();
       } finally {
@@ -598,6 +602,20 @@ export function transformToESPCDFUser(
     _raw: esprmneoUser,
     identifier: ESPRMNeoBaseAdaptorIdentifier,
   });
+
+  // The SDK clears its tokens when the server refuses the refresh token. Tell
+  // the CDF, so the stores empty and the app leaves the signed-in screens,
+  // then run the logout cleanup. `cdfUser.operations` is read at that time,
+  // so a stack that wraps `logout` (Neo Matter) runs its own cleanup too.
+  esprmneoUser.subscribe(
+    ESPRMNeoEventType.sessionEnded,
+    (data: ESPSessionEndedData) => {
+      cdfUser.sessionEnded(data.reason);
+      cdfUser.operations.logout().catch((error: unknown) => {
+        Logger.warn(ESPRMNEO_USER_LOG_SESSION_END_CLEANUP_FAILED, error);
+      });
+    },
+  );
 
   // Hydrate CDF userInfo early from GET /v1/users.
   mapRmneoUserInfoToCdf(esprmneoUser)

@@ -61,11 +61,27 @@ def scan_qr_code(helper, hardware_session):
         pytest.fail("QR payload missing. Ensure serial logging captured provisioning output.")
     helper.scan_qr.perform_qr_scan()
     scanned = helper.connect_wifi.check_screen_displayed(timeout=10)
+    reason = "" if scanned else _scan_failure_reason(helper, resource)
     QrDisplay.close()
-    assert scanned, (
-        "QR scan did not navigate to the Wi-Fi screen — the camera did not read the QR "
-        "(check the Preview window position on the rig display). Aborting instead of looping."
-    )
+    assert scanned, reason
+
+
+def _scan_failure_reason(helper, resource):
+    """Say which half of the scan failed: the camera read, or the BLE session the app opens after it."""
+    code_read = helper.scan_qr.code_was_read()
+    serial_text = Path(resource.serial_log_path).read_text(errors="replace") if resource.serial_log_path else ""
+    session_on_device = "Secured session established" in serial_text
+    if code_read and session_on_device:
+        return ("QR scan did not reach the Wi-Fi screen: the app read the QR and the device log shows a secured "
+                "BLE session, but the app never moved on from the scanner.")
+    if code_read:
+        return ("QR scan did not reach the Wi-Fi screen: the app read the QR but no secured BLE session reached "
+                "the device, so the app could not connect to it.")
+    if session_on_device:
+        return ("QR scan did not reach the Wi-Fi screen: this phone's scanner never read the QR, yet the device "
+                "log shows a secured BLE session, so another phone connected to this device.")
+    return ("QR scan did not reach the Wi-Fi screen: the camera did not read the QR "
+            "(check the Preview window position on the rig display).")
 
 
 @then("user should be on scan qr screen")

@@ -299,6 +299,19 @@ class MatterDevice:
                 time.sleep(0.5)
         return None
 
+    def idle_ble_link_after_cancelled_attempt(self):
+        """True when a cancelled attempt was followed by a BLE link that never started a Matter session."""
+        lines = self.lines()
+        cancelled = max((index for index, line in enumerate(lines) if "Commissioning failed" in line), default=None)
+        if cancelled is None:
+            return False
+        after = lines[cancelled:]
+        linked = next((index for index, line in enumerate(after) if "BLE GAP connection established" in line), None)
+        if linked is None:
+            return False
+        return not any("CHIPoBLE subscribe received" in line or "BLE GAP connection terminated" in line
+                       for line in after[linked:])
+
     def factory_reset(self):
         if self._capture:
             self._capture.write_line("matter esp factoryreset")

@@ -226,7 +226,10 @@
       "deploymentBanner": {
         "change": "更换部署"
       },
-      "neoCredentialsHint": "您可以使用现有的 RainMaker Classic 凭据登录"
+      "neoCredentialsHint": "您可以使用现有的 RainMaker Classic 凭据登录",
+      "ssoButton": "使用 Espressif 账户登录",
+      "ssoUseDifferentAccount": "使用其他账户",
+      "ssoTermsText": "我接受"
     },
     "signup": {
       "title": "注册",
@@ -258,7 +261,12 @@
       "title": "修改密码",
       "updateButton": "更新密码",
       "passwordChangedSuccessfully": "密码修改成功",
-      "currentPasswordPlaceholder": "当前密码"
+      "currentPasswordPlaceholder": "当前密码",
+      "accountWarning": {
+        "title": "修改密码？",
+        "message": "此操作将修改您的密码，并使您退出所有乐鑫产品。",
+        "confirmButton": "确认"
+      }
     },
     "validation": {
       "invalidEmail": "请输入有效的邮箱地址",
@@ -301,7 +309,8 @@
       "oauthNoBrowser": "未找到浏览器应用，请安装浏览器。",
       "oauthErrorWithMessage": "{{message}}",
       "oauthUnknownFailure": "登录失败，请重试。",
-      "oauthLoginFailedTitle": "登录失败"
+      "oauthLoginFailedTitle": "登录失败",
+      "oauthBrowserClosed": "已取消登录"
     }
   },
   "user": {

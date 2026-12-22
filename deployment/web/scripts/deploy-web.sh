@@ -124,9 +124,9 @@ if [ -n "${APP_ASSETS_URL:-}" ]; then
 fi
 record_web_cdn_config "${WEB_DEPLOY_VERSION}" "${WEB_S3_PREFIX}" "${SITE_URL}"
 
-# --- CDN: invalidate version + latest + root version-manifest -----------------
+# --- CDN: invalidate version + latest + OAuth callback + root version-manifest -----------------
 
-DEFAULT_INVALIDATION_PATHS="/${WEB_S3_PREFIX}/* /${WEB_REGION_S3_PREFIX}/latest/* /${WEB_REGION_S3_PREFIX}/history.jsonl /${WEB_REGION_S3_PREFIX}/version-meta.json /web/version-manifest.json"
+DEFAULT_INVALIDATION_PATHS="/${WEB_S3_PREFIX}/* /${WEB_REGION_S3_PREFIX}/latest/* /${WEB_REGION_S3_PREFIX}/oauth-callback.html /${WEB_REGION_S3_PREFIX}/history.jsonl /${WEB_REGION_S3_PREFIX}/version-meta.json /web/version-manifest.json"
 INVALIDATION_PATHS="${WEB_INVALIDATION_PATHS:-${DEFAULT_INVALIDATION_PATHS}}"
 INVALIDATION_ID="$(create_web_cloudfront_invalidation "${CLOUDFRONT_DISTRIBUTION_ID}" "${INVALIDATION_PATHS}")"
 

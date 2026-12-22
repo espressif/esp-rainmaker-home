@@ -6,9 +6,9 @@
 
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
-import { getResolvedActiveSdk, SDK_FEATURE_MAP } from '@config/sdk.config';
+import { getResolvedActiveSdk, getSdkOAuthProviders, isBuiltInNeoActive, SDK_FEATURE_MAP } from '@config/sdk.config';
 import { getRegionConfig } from '@config/region.config';
-import { PLATFORM_WEB } from '@shared/utils/constants';
+import { OAUTH_PROVIDER_ESP_SSO, PLATFORM_WEB } from '@shared/utils/constants';
 
 /**
  * All controllable feature keys in the application.
@@ -18,7 +18,11 @@ import { PLATFORM_WEB } from '@shared/utils/constants';
  *
  * SDK-gated (RMNeo = false):
  *   scenes, transferGroupSharing, ota, automationRetrigger, accountDeletion,
- *   aiAgent, thirdPartyAuth, voiceAssistants
+ *   aiAgent, voiceAssistants
+ *
+ * Both SDKs, with stack-specific providers (see `getEnabledOAuthProviders`):
+ *   thirdPartyAuth — Classic: the region's provider list; RMNeo: the list
+ *   from `getSdkOAuthProviders`
  *
  * Both SDKs supported (env-only control):
  *   automations, softAPProvisioning
@@ -263,14 +267,32 @@ export function isNativeAppleSignInEnabled(): boolean {
 
 /**
  * Returns the list of enabled OAuth providers for the Login screen, in
- * display order. Provider availability is fully data-driven per region: the
- * committed region env files list exactly the providers offered there
- * (e.g. CN lists WeChat + Apple, global lists Google + Apple), so no
- * code-level region filtering remains.
+ * display order. A stack that defines its own providers decides the list
+ * (RMNeo, see `getSdkOAuthProviders`); Classic uses the region's
+ * list from the committed region env files (CN lists WeChat + Apple, global
+ * lists Google + Apple). The region's list is skipped on web, as its sign-in
+ * runs through `getOauthCode`, which the web OAuth adaptor does not implement.
  * Returns an empty array when thirdPartyAuth is disabled at any level.
  */
 export function getEnabledOAuthProviders(): string[] {
   const f = getFeatures();
   if (!f.thirdPartyAuth) return [];
-  return getRegionConfig().features.thirdPartyAuthProviders ?? [];
+  const regionProviders =
+    Platform.OS === PLATFORM_WEB
+      ? []
+      : getRegionConfig().features.thirdPartyAuthProviders;
+  return [...(getSdkOAuthProviders() ?? regionProviders ?? [])];
+}
+
+/** Whether the active deployment signs in on the ESP SSO page. */
+export function isEspSsoSignIn(): boolean {
+  return getEnabledOAuthProviders().includes(OAUTH_PROVIDER_ESP_SSO);
+}
+
+/**
+ * Whether the built-in Neo deployment is active and signs in on the ESP SSO
+ * page. A scanned private deployment with its own sign-in page is not.
+ */
+export function isEspressifAccountSignIn(): boolean {
+  return isBuiltInNeoActive() && isEspSsoSignIn();
 }
