@@ -1,5 +1,5 @@
 source "https://rubygems.org"
 
-# Android CI only: Fastlane is used to run the `android apk` lane.
-gem "fastlane"
+# Runs `android apk` and `android playstore`. Pinned to match iOS.
+gem "fastlane", "~> 2.243"
 gem "multi_json"

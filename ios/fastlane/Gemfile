@@ -1,5 +1,6 @@
 source "https://rubygems.org"
 
-# iOS CI: Fastlane is used to run the `ios adhoc` lane.
-gem "fastlane"
+# Runs `ios adhoc` and `ios appstore`. Pinned to ~> 2.243 — 2.235
+# misreported upload_to_testflight as failed on a benign altool log line.
+gem "fastlane", "~> 2.243"
 gem "cocoapods"

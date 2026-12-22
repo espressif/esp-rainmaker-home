@@ -25,4 +25,59 @@ platform :android do
     end
   end
 
+  # Build AAB for the flavor and upload to Play Console internal track as
+  # a draft (not distributed until a human promotes it — same guard as
+  # TestFlight's skip_submission).
+  # Options: flavor, package_name (applicationId).
+  # Env: PLAY_SERVICE_ACCOUNT_JSON — absolute path to decoded Play SA JSON.
+  lane :playstore do |options|
+    flavor = (options[:flavor] || "global").to_s
+    package_name = options[:package_name]
+    track = (options[:track] || "internal").to_s
+
+    if package_name.nil? || package_name.empty?
+      UI.user_error!("playstore lane requires package_name: option (applicationId for the flavor)")
+    end
+
+    json_key_path = ENV["PLAY_SERVICE_ACCOUNT_JSON"]
+    if json_key_path.nil? || json_key_path.empty? || !File.exist?(json_key_path)
+      UI.user_error!(
+        "PLAY_SERVICE_ACCOUNT_JSON env var must point to the decoded Play service " \
+        "account JSON file (set by CI from the GitLab Secure File)."
+      )
+    end
+
+    Dir.chdir("..") do
+      sh("./gradlew bundle#{flavor.capitalize}Release --parallel --build-cache")
+
+      artifacts_dir = "../artifacts/android"
+      aab_glob = "app/build/outputs/bundle/#{flavor}Release/*.aab"
+
+      sh("mkdir -p #{artifacts_dir}")
+
+      aabs = Dir.glob(aab_glob)
+      if aabs.empty?
+        sh("ls -la app/build/outputs/bundle || true")
+        sh("ls -la app/build/outputs/bundle/#{flavor}Release || true")
+        UI.user_error!("AAB not produced at #{aab_glob}")
+      end
+
+      aab_dest = "#{artifacts_dir}/app-#{flavor}-release.aab"
+      sh("cp #{aab_glob} #{aab_dest}")
+
+      upload_to_play_store(
+        package_name: package_name,
+        aab: File.expand_path(aab_dest),
+        track: track,
+        release_status: "draft",
+        json_key: json_key_path,
+        skip_upload_apk: true,
+        skip_upload_metadata: true,
+        skip_upload_images: true,
+        skip_upload_changelogs: true,
+        skip_upload_screenshots: true
+      )
+    end
+  end
+
 end

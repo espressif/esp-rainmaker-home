@@ -69,6 +69,63 @@ def output_ipa_name
   required_env("IOS_OUTPUT_IPA_NAME", "output IPA filename")
 end
 
+# Appstore reuses the ad-hoc .p12; only the profile files differ.
+# Profile names are read from each .mobileprovision — no *_NAMES env var.
+def appstore_signing_targets
+  target_names  = env_csv_list("IOS_XCODE_TARGETS", "Xcode target names, comma-separated")
+  bundle_ids    = env_csv_list("IOS_BUNDLE_IDS", "bundle IDs, same order as IOS_XCODE_TARGETS")
+  profile_files = env_csv_list("IOS_APPSTORE_PROFILE_FILES", "App Store mobileprovision filenames in GitLab Secure Files, same order as IOS_XCODE_TARGETS")
+
+  unless target_names.length == bundle_ids.length && target_names.length == profile_files.length
+    UI.user_error!(
+      "IOS_XCODE_TARGETS (#{target_names.length}), IOS_BUNDLE_IDS (#{bundle_ids.length}), " \
+      "and IOS_APPSTORE_PROFILE_FILES (#{profile_files.length}) must list the same number of comma-separated values"
+    )
+  end
+
+  profiles = profile_files.map { |file| read_profile_name(File.join(SIGNING_DIR, file)) }
+
+  target_names.each_with_index.each_with_object({}) do |(name, index), memo|
+    memo[name] = { bundle_id: bundle_ids[index], profile: profiles[index] }
+  end
+end
+
+# Read the :Name field from a signed .mobileprovision — the string
+# Xcode matches against. Call only after fetch_signing_assets.
+def read_profile_name(path)
+  UI.user_error!("Provisioning profile not found at #{path}") unless File.exist?(path)
+  name = `security cms -D -i "#{path}" 2>/dev/null | plutil -extract Name raw -o - -- - 2>/dev/null`.strip
+  UI.user_error!("Could not read :Name from #{path} — is it a valid .mobileprovision?") if name.empty?
+  name
+end
+
+def appstore_secure_file_names
+  [required_env("IOS_CERTIFICATE_FILE", "distribution .p12 filename in GitLab Secure Files")] +
+    env_csv_list("IOS_APPSTORE_PROFILE_FILES", "App Store mobileprovision filenames in GitLab Secure Files") +
+    [required_env("ASC_API_KEY_FILE", "App Store Connect API Key .p8 filename in GitLab Secure Files")]
+end
+
+def appstore_profile_paths
+  env_csv_list("IOS_APPSTORE_PROFILE_FILES").map { |name| File.join(SIGNING_DIR, name) }
+end
+
+# Defaults to <scheme>-appstore.ipa; override via env if needed.
+def appstore_output_ipa_name
+  ENV["IOS_APPSTORE_OUTPUT_IPA_NAME"] || "#{ios_scheme}-appstore.ipa"
+end
+
+def asc_api_key_file_path
+  File.join(SIGNING_DIR, required_env("ASC_API_KEY_FILE"))
+end
+
+def asc_key_id
+  required_env("ASC_KEY_ID", "App Store Connect API Key ID (masked GitLab CI/CD variable)")
+end
+
+def asc_issuer_id
+  required_env("ASC_ISSUER_ID", "App Store Connect API Issuer ID (GitLab CI/CD variable)")
+end
+
 def keychain_name
   @keychain_name ||= begin
     suffix = ENV["CI_JOB_ID"] || ENV["BUILD_NUMBER"] || SecureRandom.hex(4)
@@ -295,8 +352,10 @@ end
 
 platform :ios do
 
+  # Defaults to secure_file_names; override with `files:` for appstore.
   desc "Download .p12 and provisioning profiles from GitLab Secure Files"
-  private_lane :fetch_signing_assets do
+  private_lane :fetch_signing_assets do |options|
+    file_names = options[:files] || secure_file_names
     project = encoded_gitlab_project_id
     FileUtils.mkdir_p(SIGNING_DIR)
 
@@ -308,7 +367,7 @@ platform :ios do
 
     files_by_name = JSON.parse(list_json).each_with_object({}) { |f, h| h[f["name"]] = f["id"] }
 
-    secure_file_names.each do |name|
+    file_names.each do |name|
       id = files_by_name[name]
       UI.user_error!("Secure file '#{name}' not found in GitLab Secure Files.") unless id
 
@@ -401,6 +460,116 @@ platform :ios do
         signingStyle: "manual",
         teamID: xcode_team_id
       }
+    )
+
+    upload_crashlytics_symbols
+  end
+
+  # As :setup_signing but pulls the App Store Secure File list and
+  # installs App Store profiles instead of ad-hoc.
+  desc "Ephemeral keychain + distribution cert + App Store provisioning profiles"
+  private_lane :setup_appstore_signing do
+    ensure_login_keychain_default
+
+    cleanup_signing_assets
+    delete_ephemeral_keychain
+
+    fetch_signing_assets(files: appstore_secure_file_names)
+
+    kc_pw = ci_keychain_password
+
+    create_keychain(
+      name: keychain_name,
+      password: kc_pw,
+      unlock: true,
+      timeout: 3600,
+      lock_when_sleeps: false,
+      add_to_search_list: false,
+      default_keychain: false
+    )
+
+    import_certificate(
+      certificate_path: certificate_path,
+      certificate_password: ios_p12_password,
+      keychain_name: keychain_name,
+      keychain_password: kc_pw
+    )
+
+    install_apple_wwdr_into_ci_keychain
+    configure_codesign_keychain_access(kc_pw)
+
+    ensure_login_keychain_default
+
+    appstore_profile_paths.each do |path|
+      install_provisioning_profile(path: path)
+    end
+  end
+
+  desc "Apply manual App Store signing to Xcode targets from env"
+  private_lane :configure_appstore_signing do
+    team_id = xcode_team_id
+
+    appstore_signing_targets.each do |target_name, info|
+      update_code_signing_settings(
+        use_automatic_signing: false,
+        path: PROJECT,
+        team_id: team_id,
+        targets: [target_name],
+        profile_name: info[:profile],
+        code_sign_identity: "Apple Distribution"
+      )
+    end
+  end
+
+  # skip_submission keeps the build in TestFlight only — never auto-submits
+  # to App Store Review. Primary guard against a CI accident reaching prod.
+  desc "Build App Store IPA and upload to TestFlight"
+  lane :appstore do
+    ensure_login_keychain_default
+
+    cocoapods(podfile: File.join(IOS_DIR, "Podfile"), try_repo_update_on_error: true)
+
+    setup_appstore_signing
+    configure_appstore_signing
+
+    provisioning_profiles = appstore_signing_targets.values.to_h { |info| [info[:bundle_id], info[:profile]] }
+
+    kc = keychain_db_path
+
+    build_app(
+      workspace: WORKSPACE,
+      scheme: ios_scheme,
+      configuration: "Release",
+      export_method: "app-store",
+      output_directory: ARTIFACTS_DIR,
+      output_name: appstore_output_ipa_name,
+      clean: true,
+      xcargs: "OTHER_CODE_SIGN_FLAGS='--keychain #{kc}'",
+      export_options: {
+        provisioningProfiles: provisioning_profiles,
+        signingStyle: "manual",
+        teamID: xcode_team_id,
+        uploadSymbols: true,
+        uploadBitcode: false
+      }
+    )
+
+    asc_key = app_store_connect_api_key(
+      key_id: asc_key_id,
+      issuer_id: asc_issuer_id,
+      key_filepath: asc_api_key_file_path,
+      duration: 1200,
+      in_house: false
+    )
+
+    changelog = "RC build from GitLab CI — #{ENV['CI_COMMIT_REF_NAME']} @ #{ENV['CI_COMMIT_SHORT_SHA']}"
+
+    upload_to_testflight(
+      api_key: asc_key,
+      ipa: File.join(ARTIFACTS_DIR, appstore_output_ipa_name),
+      skip_submission: true,
+      skip_waiting_for_build_processing: true,
+      changelog: changelog
     )
 
     upload_crashlytics_symbols
