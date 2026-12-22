@@ -9,7 +9,7 @@ import logging
 import pytest
 from pytest_bdd import scenarios, when, parsers
 
-from utils.mailosaur_helper import generate_email
+from utils.mail_helper import generate_email
 
 logger = logging.getLogger(__name__)
 pytestmark = [pytest.mark.regression, pytest.mark.user_management, pytest.mark.rmneo_only]

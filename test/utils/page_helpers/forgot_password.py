@@ -9,7 +9,7 @@ Forgot Password Page Helper
 import logging
 import time
 from .base import BasePage
-from utils.mailosaur_helper import generate_email
+from utils.mail_helper import generate_email
 from utils.registered_user_resolver import resolve_registered_user_email
 
 logger = logging.getLogger(__name__)

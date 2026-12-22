@@ -1,11 +1,6 @@
-# Backend and email-testing config: Rainmaker API URI, Mailosaur for verification emails.
+# Backend config: Rainmaker API URI.
 # Copy to deployment.yaml and set env vars, or run ci_setup_config.py in CI.
 # Placeholders: ${VAR} or ${VAR:-default}. CI sets DEPLOYMENT_URI from BASE_URL + API_VERSION if unset.
-
-mailosaur:
-  api_key: "${MAILOSAUR_API_KEY}"
-  server_id: "${MAILOSAUR_SERVER_ID}"
-  domain: "${MAILOSAUR_DOMAIN}"
 
 rm:
   type: classic
@@ -59,8 +54,8 @@ rmneo:
   # with known accounts like this if you want stable creds:
   # registered_users:
   #   SM-S711B:
-  #     - email: "android-user@example.mailosaur.net"
+  #     - email: "android-user@example.com"
   #       password: "Welcome01"
   #   iPhone 13:
-  #     - email: "ios-user@example.mailosaur.net"
+  #     - email: "ios-user@example.com"
   #       password: "Welcome01"

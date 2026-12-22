@@ -676,8 +676,8 @@ def cloud_for(deployment_cfg: dict, email: str, password: str):
 
 
 def create_and_confirm_rmneo_user(cfg: dict, password: str) -> dict:
-    """RMNEO fresh-user creation via the espuser API (signup -> Mailosaur OTP -> verify), mirroring the app SDK. Used instead of ApiUserHelper on RMNEO, whose /user2 signup 403s. Returns {email, password}."""
-    from utils.mailosaur_helper import generate_email, get_verification_code
+    """RMNEO fresh-user creation via the espuser API (signup -> email OTP -> verify), mirroring the app SDK. Used instead of ApiUserHelper on RMNEO, whose /user2 signup 403s. Returns {email, password}."""
+    from utils.mail_helper import generate_email, get_verification_code
     email = generate_email()
     cloud = RmneoCloud(cfg, email, password)
     cloud.signup()

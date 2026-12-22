@@ -9,7 +9,7 @@ Sign Up Page Helper
 import logging
 import time
 from .base import PasswordFormPage
-from utils.mailosaur_helper import generate_email
+from utils.mail_helper import generate_email
 
 logger = logging.getLogger(__name__)
 
