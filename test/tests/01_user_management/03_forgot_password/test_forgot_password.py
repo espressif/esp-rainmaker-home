@@ -8,7 +8,7 @@ import logging
 import time
 from datetime import datetime, timedelta, timezone
 from pytest_bdd import scenarios, given, when, then, parsers
-from utils.mailosaur_helper import generate_email, get_verification_code
+from utils.mail_helper import generate_email, get_verification_code
 from utils.common_utils import normalize_input
 from utils.app_copy import app_i18n, request_password_recovery_copy, resolve_server_copy
 from utils.registered_user_resolver import deployment_type

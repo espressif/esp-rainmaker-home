@@ -9,7 +9,7 @@ Minimal API helper for user signup/confirmation.
 import logging
 import requests
 
-from utils.mailosaur_helper import get_verification_code, generate_email
+from utils.mail_helper import get_verification_code, generate_email
 
 logger = logging.getLogger(__name__)
 

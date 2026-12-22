@@ -8,7 +8,7 @@ import logging
 import time
 from pytest_bdd import scenarios, given, when, then, parsers
 from utils.api_user_helper import ApiUserHelper
-from utils.mailosaur_helper import get_delete_account_verification_code
+from utils.mail_helper import get_delete_account_verification_code
 from utils.registered_user_resolver import load_deployment_config
 from utils.app_copy import resolve_server_copy
 from utils.common_utils import normalize_input

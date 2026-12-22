@@ -13,9 +13,10 @@
 # in an untracked file (this script loads it); in CI set them as CI/CD variables:
 #
 #   ~/.esp_test_secrets.env   (chmod 600)  e.g.
-#     export MAILOSAUR_API_KEY=...
-#     export MAILOSAUR_SERVER_ID=...
-#     export MAILOSAUR_DOMAIN=...
+#     export MAILPIT_URL=...
+#     export MAILPIT_USER=...
+#     export MAILPIT_PASS=...
+#     export MAILPIT_DOMAIN=...
 #     export PROVISION_WIFI_PASSWORD=...
 #     export XCODE_ORG_ID=...          # Apple Team ID
 #     export JENKINS_USER=...          # firmware download (scripts/download_firmwares.py)
@@ -60,8 +61,8 @@ export DEPLOYMENT_PASSWORD="${DEPLOYMENT_PASSWORD:-Welcome01}"
 # Which deployment block in config/deployment.yaml to use (production | rmneo):
 export DEPLOYMENT="${DEPLOYMENT:-production}"
 
-# --- Email verification (Mailosaur) — REQUIRED for sign-up/login tests --------
-# Set MAILOSAUR_API_KEY / MAILOSAUR_SERVER_ID / MAILOSAUR_DOMAIN in the secrets file.
+# --- Email verification (Mailpit) — REQUIRED for sign-up/login tests ----------
+# Set MAILPIT_URL / MAILPIT_USER / MAILPIT_PASS / MAILPIT_DOMAIN in the secrets file.
 
 # --- Wi-Fi used for provisioning (AP the ESP joins) ---------------------------
 # Override PROVISION_WIFI_SSID for your lab; password goes in the secrets file.
@@ -95,7 +96,7 @@ export FIRMWARE_ROOT="${FIRMWARE_ROOT:-firmwares}"
 
 # --- Summary ------------------------------------------------------------------
 _missing=""
-for v in MAILOSAUR_API_KEY MAILOSAUR_SERVER_ID MAILOSAUR_DOMAIN PROVISION_WIFI_PASSWORD XCODE_ORG_ID \
+for v in MAILPIT_URL MAILPIT_USER MAILPIT_PASS MAILPIT_DOMAIN PROVISION_WIFI_PASSWORD XCODE_ORG_ID \
          GOOGLE_OAUTH_EMAIL GOOGLE_OAUTH_PASSWORD GOOGLE_OAUTH_TOTP_SECRET APPLE_OAUTH_EMAIL APPLE_OAUTH_PASSWORD; do
   eval "val=\${$v:-}"
   [ -z "$val" ] && _missing="$_missing $v"

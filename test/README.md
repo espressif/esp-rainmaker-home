@@ -59,7 +59,7 @@ appium driver install xcuitest       # iOS
 2. IMPORTANT: Set environment + generate config. On a test runner (e.g. the mac-mini):
    ```bash
    # one-time: put secrets in an untracked file (chmod 600)
-   #   ~/.esp_test_secrets.env  ->  export MAILOSAUR_API_KEY=...  (see "Environment Variables")
+   #   ~/.esp_test_secrets.env  ->  export MAILPIT_PASS=...  (see "Environment Variables")
    source scripts/setup_test_env.sh --config   # exports vars + regenerates config/*.yaml
    ```
    Or manually: `cp ../.env.global.example ../.env` (in repo root; add secrets), then `python3 scripts/ci_setup_config.py`.
@@ -208,7 +208,7 @@ So each variable lives in exactly one of four places:
 
 | Variable | Used for                                                                                                                                                                                                                                                                                               |
 |---|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `MAILOSAUR_API_KEY` / `MAILOSAUR_SERVER_ID` / `MAILOSAUR_DOMAIN` | Reading sign-up/reset verification emails (all account tests)                                                                                                                                                                                                                                          |
+| `MAILPIT_URL` / `MAILPIT_USER` / `MAILPIT_PASS` / `MAILPIT_DOMAIN` | Reading sign-up/reset verification emails from Mailpit (all account tests)                                                                                                                                                                                                                                          |
 | `PROVISION_WIFI_PASSWORD` | Password of the Wi-Fi the ESP joins during provisioning                                                                                                                                                                                                                                                |
 | `XCODE_ORG_ID` | Apple Team ID for WDA signing (iOS). Find: `security find-identity -v -p codesigning`                                                                                                                                                                                                                  |
 | `JENKINS_URL` / `JENKINS_FIRMWARE_JOB` / `JENKINS_USER` / `JENKINS_API_TOKEN` | Firmware download (`scripts/download_firmwares.py`) — the internal build host + job path are env-only, never committed; `JENKINS_TRIGGER_TOKEN` optional                                                                                                                                               |

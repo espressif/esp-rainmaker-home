@@ -22,10 +22,6 @@ qrcode[pil]>=7.4
 pyserial>=3.5
 esptool>=4.7
 
-# Email testing with Mailosaur
-mailosaur>=7.0.0
-pytz>=2023.3
-
 # Report generation and email
 jinja2>=3.1.0
 pytest-json-report>=1.5.0

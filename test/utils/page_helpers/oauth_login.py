@@ -914,7 +914,7 @@ class OauthLogin(BasePage):
 
     def perform_espressif_sign_up(self, email, password, timeout=180):
         """Create an account on the Espressif page, enter the emailed code, then sign in with it."""
-        from utils.mailosaur_helper import get_verification_code
+        from utils.mail_helper import get_verification_code
 
         logger.info("Creating an account on the Espressif page for %s", email)
         self._dismiss_ios_password_autofill()
